@@ -2,6 +2,8 @@ import { isObject, isString } from './type-detection';
 
 const emailWithDisplayNamePattern = /^\s*(?:(?:"((?:[^"\\]|\\.)*)"|([^<>]*?))\s*)?<\s*([^<>]+?)\s*>\s*$/;
 const emailDomainPattern = /^[^@\s<>]+@([^@\s<>]+)$/;
+const BARE_ADDRESS_PATTERN = /[^\s,;<>]+@[^\s,;<>]+/;
+const ANGLE_ADDRESS_PATTERN = /<([^<>]+)>\s*$/;
 
 const SVG_AVATAR_COLORS = [
   '#293857',
@@ -163,4 +165,34 @@ export const parseEmailUserInfo = (userOrEmail) => {
   const color = SVG_AVATAR_COLORS[colorIndex];
 
   return { ...user, initials, color };
+};
+
+export const getEmailAddress = (address) => {
+  const text = String(address || '').trim();
+  const angleMatch = text.match(ANGLE_ADDRESS_PATTERN);
+  if (angleMatch) return angleMatch[1].trim().toLowerCase();
+
+  const bareMatch = text.match(BARE_ADDRESS_PATTERN);
+  return bareMatch ? bareMatch[0].toLowerCase() : '';
+};
+
+export const extractEmailAddresses = (addressText) => {
+  if (!addressText) return [];
+
+  const result = [];
+  const seen = new Set();
+  splitEmailAddresses(addressText).forEach((token) => {
+    const email = getEmailAddress(token);
+    if (!email || seen.has(email)) return;
+    seen.add(email);
+
+    if (ANGLE_ADDRESS_PATTERN.test(token)) {
+      result.push(token);
+      return;
+    }
+    const bareMatch = token.match(BARE_ADDRESS_PATTERN);
+    const name = bareMatch ? token.replace(bareMatch[0], '').trim() : token;
+    result.push(name ? `${name} <${bareMatch[0]}>` : bareMatch[0]);
+  });
+  return result;
 };
