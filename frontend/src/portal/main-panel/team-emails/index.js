@@ -7,10 +7,8 @@ import { EVENT_BUS_TYPE } from '@/sea-metadata/constants';
 import { CANVAS_RIGHT_INTERVAL, SEQUENCE_COLUMN_WIDTH } from '@/sea-metadata/constants/view/table';
 import { portalAPI } from '../../api';
 import { buildPortalPath, getPortalPathSegments } from '../../path-utils';
-import {
-  EMAIL_COLUMN_WIDTHS, EMAIL_COLUMNS, EMAIL_VIEWS_DATA, EMAIL_VIEW_DATA, EMAIL_TABLE_NAME,
-  EMAIL_LOCAL_STORAGE_PREFIX, EMAIL_COLUMN_ORDER,
-} from './constants';
+import { EMAIL_COLUMN_WIDTHS, EMAIL_VIEWS_DATA, EMAIL_TABLE_NAME, EMAIL_LOCAL_STORAGE_PREFIX } from './constants';
+import { PROCESSING_STATUS_COLUMN_WIDTH, TEAM_EMAIL_COLUMNS, TEAM_EMAIL_COLUMN_ORDER, TEAM_EMAIL_VIEW_DATA } from './team-columns';
 
 const VIEW_TOOLS = [VIEW_TOOL.FILTERS, VIEW_TOOL.SORTS, VIEW_TOOL.GROUPBYS];
 
@@ -53,7 +51,7 @@ const TeamEmails = ({ projectUuid }) => {
       const availableWidth = metadataContentWidthRef.current;
       const minSubjectWidth = availableWidth ? Math.min(
         EMAIL_COLUMN_WIDTHS.title,
-        Math.max(120, availableWidth - EMAIL_COLUMN_WIDTHS.processing_status - EMAIL_COLUMN_WIDTHS.ticket_pk),
+        Math.max(120, availableWidth - PROCESSING_STATUS_COLUMN_WIDTH - EMAIL_COLUMN_WIDTHS.ticket_pk),
       ) : EMAIL_COLUMN_WIDTHS.title;
       subjectColumn.width = Math.max(minSubjectWidth, availableWidth - otherColumnsWidth);
       subjectColumn.click = openThread;
@@ -91,14 +89,14 @@ const TeamEmails = ({ projectUuid }) => {
               thread_id: record._pk,
               _pk: `${record.connection_id}:${record._pk}`,
             })),
-            columns: EMAIL_COLUMNS,
+            columns: TEAM_EMAIL_COLUMNS,
             has_more: data.has_more,
             error_msg: records.length === 0 ? gettext('No emails.\nSupport emails from your team will appear here.') : '',
           },
         };
       },
       getViews: () => Promise.resolve({ data: EMAIL_VIEWS_DATA }),
-      getView: async () => ({ data: { view: { ...EMAIL_VIEW_DATA, ...viewOptions } } }),
+      getView: async () => ({ data: { view: { ...TEAM_EMAIL_VIEW_DATA, ...viewOptions } } }),
       modifyView: async (_viewId, update) => {
         viewOptions = { ...viewOptions, ...update };
       },
@@ -191,7 +189,7 @@ const TeamEmails = ({ projectUuid }) => {
           isSortComputedOnServer: false,
           loadAllRowsOnViewChange: true,
         }}
-        columnOrderRules={EMAIL_COLUMN_ORDER}
+        columnOrderRules={TEAM_EMAIL_COLUMN_ORDER}
         columnWidthRules={EMAIL_COLUMN_WIDTHS}
         t={{
           row: gettext('email'),
