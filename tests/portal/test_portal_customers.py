@@ -29,6 +29,28 @@ def _set_external_session(request, project_uuid, username):
     request.session['portal_external_project_uuid'] = str(project_uuid)
 
 
+def _mock_customer_email_queries(connection_id, threads, emails=()):
+    participant_pages = set()
+
+    def query_rows(_project_uuid, sql, *, convert_keys=True):
+        if f'FROM `email_thread_{connection_id}` AS email_thread' in sql:
+            limit = int(sql.rsplit(' LIMIT ', 1)[1])
+            return {'results': threads[:limit]}
+        if f'FROM `email_{connection_id}` ' in sql:
+            assert convert_keys is True
+            assert sql not in participant_pages, f'Repeated participant page: {sql}'
+            participant_pages.add(sql)
+            offset, limit = map(int, sql.rsplit(' LIMIT ', 1)[1].split(','))
+            thread_ids = set(map(int, sql.split(' IN (', 1)[1].split(')', 1)[0].split(',')))
+            matching_emails = [email for email in emails if email['thread_id'] in thread_ids]
+            return {'results': matching_emails[offset:offset + limit]}
+        raise AssertionError(f'Unexpected SQL: {sql}')
+
+    seadb_api = Mock()
+    seadb_api.query_rows.side_effect = query_rows
+    return seadb_api
+
+
 @pytest.mark.django_db
 class TestPortalCustomersView:
 
@@ -1176,9 +1198,8 @@ class TestPortalCustomerIssueAccess:
         connection.save()
         request = factory.get(f'/api/v1/portal/{real_project.uuid}/customers/{customer.id}/emails/')
         request.user = project_creator
-        seadb_api = Mock()
         table_name = f'email_thread_{connection.id}'
-        seadb_api.query_rows.return_value = {'results': [{
+        threads = [{
             f'{table_name}._pk': 17,
             f'{table_name}.title': 'Customer question',
             f'{table_name}.modified_time': '2026-01-01',
@@ -1186,7 +1207,9 @@ class TestPortalCustomerIssueAccess:
             'tickets.state': '0001',
             'tickets.assignees': ['agent@example.com'],
             'tickets.due_date': '2026-02-01',
-        }]}
+        }]
+        emails = [{'thread_id': 17, 'email_from': 'Customer <customer@example.com>'}]
+        seadb_api = _mock_customer_email_queries(connection.id, threads, emails)
 
         with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api), \
                 patch('seahub.portal.apis.get_user_common_info', return_value={
@@ -1204,8 +1227,12 @@ class TestPortalCustomerIssueAccess:
         assert response.data['records'][0]['assignees'] == [{
             'email': 'agent@example.com', 'name': 'Agent', 'avatar_url': '/avatar.png',
         }]
+        assert response.data['records'][0]['participants'] == ['Customer <customer@example.com>']
         assert response.data['records'][0]['due_date'] == '2026-02-01'
-        sql = seadb_api.query_rows.call_args.args[1]
+        sql, = [
+            call.args[1] for call in seadb_api.query_rows.call_args_list
+            if ' AS email_thread ' in call.args[1]
+        ]
         assert f'email_thread.`customer_id` = {customer.id}' in sql
         assert 'ticket.`_pk`, ticket.`state`, ticket.`assignees`, ticket.`due_date`' in sql
         assert 'LEFT JOIN `tickets` AS ticket' in sql
@@ -1226,12 +1253,15 @@ class TestPortalCustomerIssueAccess:
         )
         request.user = project_creator
         table_name = f'email_thread_{connection.id}'
-        seadb_api = Mock()
-        seadb_api.query_rows.return_value = {'results': [{
+        threads = [{
             f'{table_name}._pk': record_id,
             f'{table_name}.title': f'Email {record_id}',
             f'{table_name}.modified_time': '2026-01-01',
-        } for record_id in range(1, 10001)]}
+        } for record_id in range(10000, 0, -1)]
+        emails = [{'thread_id': 1, 'email_from': 'first@example.com'}] * 10000 + [
+            {'thread_id': 2, 'email_from': 'second@example.com'},
+        ]
+        seadb_api = _mock_customer_email_queries(connection.id, threads, emails)
 
         with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api):
             response = PortalCustomerEmailsView.as_view()(
@@ -1239,9 +1269,20 @@ class TestPortalCustomerIssueAccess:
             )
 
         assert response.status_code == 200
-        assert len(response.data['records']) == 500
+        records = response.data['records']
+        assert [record['_pk'] for record in records] == list(range(500, 0, -1))
         assert response.data['has_more'] is False
-        assert seadb_api.query_rows.call_args.args[1].endswith('LIMIT 10000')
+        assert all(record['participants'] == [] for record in records[:-2])
+        assert records[-2]['participants'] == ['second@example.com']
+        assert records[-1]['participants'] == ['first@example.com']
+
+        queries = [call.args[1] for call in seadb_api.query_rows.call_args_list]
+        thread_sql, = [sql for sql in queries if ' AS email_thread ' in sql]
+        assert thread_sql.endswith('LIMIT 10000')
+        participant_queries = [sql for sql in queries if f'FROM `email_{connection.id}` ' in sql]
+        assert [sql.rsplit(' LIMIT ', 1)[1] for sql in participant_queries] == ['0, 10000', '10000, 10000']
+        thread_ids_sql = ', '.join(str(record['_pk']) for record in records)
+        assert all(f'`thread_id` IN ({thread_ids_sql})' in sql for sql in participant_queries)
 
     def test_customer_emails_allows_reload_limit_for_loaded_rows(self, factory, project_creator, real_project):
         customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')
@@ -1259,12 +1300,12 @@ class TestPortalCustomerIssueAccess:
         )
         request.user = project_creator
         table_name = f'email_thread_{connection.id}'
-        seadb_api = Mock()
-        seadb_api.query_rows.return_value = {'results': [{
+        threads = [{
             f'{table_name}._pk': record_id,
             f'{table_name}.title': f'Email {record_id}',
             f'{table_name}.modified_time': '2026-01-01',
-        } for record_id in range(1, 2001)]}
+        } for record_id in range(2000, 0, -1)]
+        seadb_api = _mock_customer_email_queries(connection.id, threads)
 
         with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api):
             response = PortalCustomerEmailsView.as_view()(
@@ -1274,7 +1315,11 @@ class TestPortalCustomerIssueAccess:
         assert response.status_code == 200
         assert len(response.data['records']) == 2000
         assert response.data['has_more'] is False
-        assert seadb_api.query_rows.call_args.args[1].endswith('LIMIT 2001')
+        thread_sql, = [
+            call.args[1] for call in seadb_api.query_rows.call_args_list
+            if ' AS email_thread ' in call.args[1]
+        ]
+        assert thread_sql.endswith('LIMIT 2001')
 
     def test_customer_emails_offset_past_cap_skips_seadb_query(self, factory, project_creator, real_project):
         customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')

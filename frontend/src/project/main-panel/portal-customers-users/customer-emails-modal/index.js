@@ -81,7 +81,9 @@ const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
       newIndex = rowsData.length - 1;
     }
     const row = rowsData[newIndex];
-    setCurrentRow({ ...row, type: CONNECTION_TYPE.EMAIL });
+    const { _pk } = row;
+    const [, recordKey] = _pk.split('_');
+    setCurrentRow({ ...row, key: _pk, _pk: recordKey, _id: recordKey, type: CONNECTION_TYPE.EMAIL });
   }, [currentRow, seaMetaDataRef]);
 
   return (

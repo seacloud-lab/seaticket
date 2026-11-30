@@ -8,6 +8,7 @@ export const EMAIL_VIEW = { _id: 'all', name: gettext('All emails') };
 
 export const EMAIL_COLUMN_ORDER = {
   title: 1,
+  subject: 1,
   ticket_pk: 2,
   state: 3,
   assignees: 4,
@@ -18,6 +19,7 @@ export const EMAIL_COLUMN_ORDER = {
 
 export const EMAIL_COLUMN_WIDTHS = {
   title: 400,
+  subject: 400,
   ticket_pk: 120,
   state: 120,
   assignees: 200,
