@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import classnames from 'classnames';
-import { CustomizeMarkdownViewer, IconTextBtn, IconTooltip, toaster, IconButton, UserAvatar } from '@/components';
+import { CustomizeMarkdownViewer, IconTooltip, toaster, IconButton, UserAvatar } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
 import { connectionsAPI } from '@/project/api';
 import dayjs from '@/utils/dayjs';
@@ -10,7 +10,9 @@ import { Utils } from '@/utils/utils';
 import { generatorConnectionAssetURLPrefix } from '../../../../utils';
 import DateFormatter from '../../../cell-formatter/date-formatter';
 import HTMLContentWrapper from './html-content';
+import ReplyActions from './reply-actions';
 import ReplyEmail from './reply-email';
+import { getReplyTargets } from './utils';
 
 import './index.css';
 
@@ -59,15 +61,15 @@ const ParticipantsCategory = ({ category, value, isShowEmail = true }) => {
 const Item = ({
   isLast, isExpand: initIsExpanded,
   detail, projectUuid, connection_id, setIsLastExpanded, recordId, permission,
-  handleReplyEmailSuccess, onUnreadChange, isPortal = false, threadId,
+  handleReplyEmailSuccess, onUnreadChange, isPortal = false, threadId, senderEmail,
 }) => {
   const [isExpanded, setIsExpanded] = useState(initIsExpanded);
   const [isShowReply, setIsShowReply] = useState(false);
   const [isUpdatingUnread, setIsUpdatingUnread] = useState(false);
   const [isParticipantsExpanded, setIsParticipantsExpanded] = useState(false);
+  const [initialRecipients, setInitialRecipients] = useState({ to: [], cc: [] });
 
   const ref = useRef(null);
-  const replySendTo = useRef('');
   const expandedRef = useRef(null);
 
   const content = useMemo(() => detail.content || '', [detail.content]);
@@ -76,6 +78,7 @@ const Item = ({
   const senderInfo = useMemo(() => parseEmailUserInfo(detail['email_from']), [detail]);
   const { name: sender, email, color } = senderInfo;
   const isReadonly = useMemo(() => permission === PERMISSION_TYPES.READ_ONLY, [permission]);
+  const replyTargets = useMemo(() => getReplyTargets(detail, senderEmail), [detail, senderEmail]);
   const isUnread = Boolean(detail.unread);
 
   const contentStart = useMemo(() => {
@@ -144,19 +147,30 @@ const Item = ({
     }
   }, []);
 
-  const openReply = useCallback((event) => {
+  const startReply = useCallback((mode, { event, mailtoTo = '' } = {}) => {
     if (isReadonly || isPortal) return;
-    event.stopPropagation();
-    event.nativeEvent.stopImmediatePropagation();
+    if (event) {
+      event.stopPropagation();
+      event.nativeEvent?.stopImmediatePropagation?.();
+      setIsExpanded(false);
+    }
+    setInitialRecipients(mode === 'replyAll'
+      ? { to: replyTargets.replyAllTo, cc: replyTargets.replyAllCc }
+      : { to: mailtoTo ? [mailtoTo] : replyTargets.replyTo, cc: [] });
     setIsShowReply(true);
-    setIsExpanded(false);
-  }, [isPortal, isReadonly]);
+  }, [isPortal, isReadonly, replyTargets]);
+
+  const handleReply = useCallback((event) => {
+    startReply('reply', { event });
+  }, [startReply]);
+
+  const handleReplyAll = useCallback((event) => {
+    startReply('replyAll', { event });
+  }, [startReply]);
 
   const openReplyByEmail = useCallback((sendTo = '') => {
-    if (isReadonly || isPortal) return;
-    replySendTo.current = sendTo;
-    setIsShowReply(true);
-  }, [isPortal, isReadonly]);
+    startReply('reply', { mailtoTo: sendTo });
+  }, [startReply]);
 
   const updateUnread = useCallback((nextUnread) => {
     if (isReadonly || isUpdatingUnread) return;
@@ -227,7 +241,8 @@ const Item = ({
 
     return (
       <ReplyEmail
-        emailTo={[replySendTo.current || detail['email_from']]}
+        emailTo={initialRecipients.to}
+        emailCC={initialRecipients.cc}
         initValue={initValue}
         className={isExpanded ? 'mt-0' : ''}
         onToggle={() => setIsShowReply(false)}
@@ -236,7 +251,7 @@ const Item = ({
         assetURLPrefix={assetURLPrefix}
       />
     );
-  }, [detail, isHTMLContent, isExpanded, detailContent, sender, projectUuid, connection_id, onSubmit]);
+  }, [detail, isHTMLContent, isExpanded, detailContent, sender, projectUuid, connection_id, onSubmit, initialRecipients]);
 
   const onLinkClick = useCallback((link) => {
     if (!link || !isString(link)) return;
@@ -324,13 +339,13 @@ const Item = ({
               </IconTooltip>
             )}
             {!isShowReply && (
-              <IconTextBtn icon="reply" color="default" text={gettext('Reply')} className="h-5" onClick={openReply} />
+              <ReplyActions hasReplyAll={replyTargets.hasReplyAll} onReply={handleReply} onReplyAll={handleReplyAll} />
             )}
           </>
         )}
       </div>
     );
-  }, [isExpanded, isPortal, isReadonly, isShowReply, isUnread, isUpdatingUnread, openReply, renderParticipants, toggleUnread]);
+  }, [isExpanded, isPortal, isReadonly, isShowReply, isUnread, isUpdatingUnread, handleReply, handleReplyAll, renderParticipants, replyTargets.hasReplyAll, toggleUnread]);
 
   const renderEmailHeader = useCallback(() => {
     return (
@@ -370,11 +385,6 @@ const Item = ({
     setIsLastExpanded(isExpanded);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLast, isExpanded]);
-
-  useEffect(() => {
-    if (isShowReply) return;
-    replySendTo.current = '';
-  }, [isShowReply]);
 
   useEffect(() => {
     if (!expandedRef.current) return;
