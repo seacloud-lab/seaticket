@@ -2,7 +2,7 @@ import json
 import logging
 import random
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Dict, List
 from django.utils import timezone
 from dateutil.relativedelta import relativedelta
@@ -1063,7 +1063,7 @@ def send_ticket_update_msg(project_uuid, added=0, deleted=0, updated=0):
             logger.info('No one subscribed to ticket_update channel, event (%s) has not been send' % msg_content)
 
         Projects.objects.filter(uuid=normalized_project_uuid).update(
-            last_ticket_active_time=datetime.now(timezone.utc).isoformat()
+            last_ticket_active_time=datetime.now(UTC).isoformat()
         )
     except Exception as e:
         logger.error('send ticket update msg failed, error: %s', e)
@@ -1193,7 +1193,7 @@ def build_ticket_working_on_update(ticket, metadata):
     if new_state == old_state and old_substate.strip() == working_on_name:
         return {}, None
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     update_fields = {
         SchemaTables.TICKETS.column.substate.name: working_on_name,
         SchemaTables.TICKETS.column.modified_time.name: now,
@@ -1217,7 +1217,7 @@ def record_create_task_activities(
 ):
     if not task:
         return []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     event_type = {
         ConnectionType.JIRA_ISSUE.value: 'jira_issue_added',
         ConnectionType.LINEAR.value: 'linear_issue_added',
@@ -1277,7 +1277,7 @@ def record_email_reply_activity(seadb_api, project_uuid, connection_id, thread, 
         return None
 
     thread_id = thread.get('_pk')
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     row = {
         'ticket_id': int(linked_ticket),
         'activity_type': 'email_message_added',
@@ -1300,7 +1300,7 @@ def record_ticket_activities(seadb_api, project_uuid, ticket_id, creator, change
         return []
 
     rows = []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     for activity_type, field_name, old_value, new_value in changes:
         detail = json.dumps({
             'field_name': field_name,

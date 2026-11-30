@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.conf import settings
 from copy import deepcopy
 
+from seahub.base.fields import HexUUIDField
 from seahub.project.constants import PORTAL_ISSUES_DEFAULT_DETAILS
 from seahub.utils import get_no_duplicate_obj_name, uuid_str_to_32_chars
 from seahub.portal.custom_domain import CUSTOM_DOMAIN_TXT_RECORD_PREFIX, CUSTOM_DOMAIN_VERIFICATION_VALUE_PREFIX, \
@@ -755,7 +756,7 @@ class PortalIssueViewsManager(models.Manager):
 
 
 class PortalIssueViews(models.Model):
-    project_uuid = models.UUIDField(db_index=True)
+    project_uuid = HexUUIDField(db_index=True)
     details = models.TextField()
 
     objects = PortalIssueViewsManager()

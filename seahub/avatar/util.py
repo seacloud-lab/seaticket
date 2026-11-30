@@ -1,7 +1,8 @@
 # Copyright (c) 2012-2016 Seafile Ltd.
 from django.conf import settings
 from django.core.cache import cache
-from django.core.files.storage import default_storage, get_storage_class
+from django.core.files.storage import default_storage
+from django.utils.module_loading import import_string
 from urllib.parse import quote
 
 from seahub.avatar.settings import AVATAR_DEFAULT_URL, AVATAR_CACHE_TIMEOUT,\
@@ -145,10 +146,10 @@ def get_avatar_file_storage():
             'data_column': 'data',
             'size_column': 'size',
             }
-        return get_storage_class(AVATAR_FILE_STORAGE)(options=dbs_options)
+        return import_string(AVATAR_FILE_STORAGE)(options=dbs_options)
     # oss storage
     elif AVATAR_FILE_STORAGE == 'django_oss_storage.backends.OssStorage':
-        storage = get_storage_class(AVATAR_FILE_STORAGE)()
+        storage = import_string(AVATAR_FILE_STORAGE)()
         storage.location = ''
         return storage
     # S3 storage
@@ -167,8 +168,8 @@ def get_avatar_file_storage():
             s3_kwargs['AWS_SECRET_ACCESS_KEY'.lower()] = settings.S3_SECRET_ACCESS_KEY
         if getattr(settings, 'S3_BUCKET_NAME', ''):
             s3_kwargs['AWS_S3_BUCKET_NAME'.lower()] = settings.S3_BUCKET_NAME
-        storage = get_storage_class(AVATAR_FILE_STORAGE)(**s3_kwargs)
+        storage = import_string(AVATAR_FILE_STORAGE)(**s3_kwargs)
         return storage
     #
     else:
-        return get_storage_class(AVATAR_FILE_STORAGE)()
+        return import_string(AVATAR_FILE_STORAGE)()

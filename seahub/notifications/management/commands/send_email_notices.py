@@ -329,7 +329,7 @@ class Command(BaseCommand):
             try:
                 dt = datetime.datetime.strptime(le[1], "%Y-%m-%d %H:%M:%S")
                 if timezone.is_naive(dt):
-                    dt = timezone.make_aware(dt, timezone.utc)
+                    dt = timezone.make_aware(dt, datetime.UTC)
                 user_last_emailed_time_dict[le[0]] = dt
             except Exception:
                 continue
@@ -374,7 +374,7 @@ class Command(BaseCommand):
             def _notice_is_newer(n):
                 ts = n.timestamp
                 if timezone.is_naive(ts):
-                    ts = timezone.make_aware(ts, timezone.utc)
+                    ts = timezone.make_aware(ts, datetime.UTC)
                 return ts > last_emailed_time
 
             user_notices = list(filter(_notice_is_newer, notices))

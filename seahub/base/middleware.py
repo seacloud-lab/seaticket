@@ -214,8 +214,8 @@ class UserAgentMiddleWare(MiddlewareMixin):
     user_agents_mobile_search = u"(?:mobile)"
     user_agents_tablets_search = u"(?:%s)" % u'|'.join(('ipad', 'tablet', ))
 
-    def __init__(self, get_response=None):
-        self.get_response = get_response
+    def __init__(self, get_response):
+        super().__init__(get_response)
 
         # these for detect mobile
         user_agents_test_match = r'^(?:%s)' % '|'.join(self.user_agents_test_match)

@@ -14,6 +14,7 @@ import hmac
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from seahub.base.fields import HexUUIDField
 from seahub.project.constants import ORG_STORAGE_SIZE_PREFIX, ORG_STORAGE_SIZE_CACHE_TIMEOUT, \
     CONNECTION_FIELDS, CONNECTION_DEFAULT_DETAILS, ConnectionType, \
     GENERAL_EMAIL_PROVIDER, OAUTH_EMAIL_PROVIDERS, EMAIL_ACCOUNT_TYPE_PERSONAL, \
@@ -320,7 +321,7 @@ class ProjectsManager(models.Manager):
 
 class Projects(models.Model):
     workspace = models.ForeignKey(Workspaces, on_delete=models.CASCADE, db_index=True)
-    uuid = models.UUIDField(unique=True, default=uuid.uuid4)
+    uuid = HexUUIDField(unique=True, default=uuid.uuid4)
     name = models.CharField(max_length=255)
     creator = models.CharField(max_length=255)
     modifier = models.CharField(max_length=255)
@@ -403,14 +404,14 @@ class Projects(models.Model):
 
 
 class DeletedProjects(models.Model):
-    project_uuid = models.UUIDField(unique=True)
+    project_uuid = HexUUIDField(unique=True)
 
     class Meta:
         db_table = 'deleted_projects'
 
 
 class ProjectStorageStatistics(models.Model):
-    project_uuid = models.UUIDField(unique=True)
+    project_uuid = HexUUIDField(unique=True)
     org_id = models.IntegerField(db_index=True)
     file_size = models.BigIntegerField(default=0)
     crawl_data_size = models.BigIntegerField(default=0)
@@ -600,7 +601,7 @@ class ProjectConnections(models.Model):
     """ Project connections table
     """
 
-    project_uuid = models.UUIDField(db_index=True)
+    project_uuid = HexUUIDField(db_index=True)
     name = models.CharField(max_length=255)
     type = models.CharField(max_length=255)
     config = models.TextField()
@@ -918,7 +919,7 @@ class ConnectionsViewsManager(models.Manager):
 
 
 class ConnectionsViews(models.Model):
-    project_uuid = models.UUIDField(db_index=True)
+    project_uuid = HexUUIDField(db_index=True)
     connection_id = models.IntegerField()
     details = models.TextField()
 
@@ -1078,7 +1079,7 @@ class ProjectConnectionOauthManager(models.Manager):
 
 
 class ProjectConnectionOauth(models.Model):
-    project_uuid = models.UUIDField()
+    project_uuid = HexUUIDField()
     type = models.CharField(max_length=255, db_index=True)
     connection_id = models.IntegerField(default=0, db_index=True)
     access_token = models.TextField()
@@ -1188,7 +1189,7 @@ class ProjectGithubAppInstallation(models.Model):
 
 
 class ProjectIssuesStatistics(models.Model):
-    project_uuid = models.UUIDField(unique=True, db_index=True)
+    project_uuid = HexUUIDField(unique=True, db_index=True)
     org_id = models.IntegerField(default=-1, db_index=True)
     connection_issues_count = models.IntegerField(default=0)
     ticket_issues_count = models.IntegerField(default=0)

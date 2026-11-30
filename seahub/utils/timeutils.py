@@ -30,7 +30,7 @@ def value_to_db_datetime(value):
     # MySQL doesn't support tz-aware datetimes
     if timezone.is_aware(value):
         if settings.USE_TZ:
-            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+            value = value.astimezone(datetime.UTC).replace(tzinfo=None)
         else:
             raise ValueError("MySQL backend does not support timezone-aware datetimes when USE_TZ is False.")
 
@@ -40,7 +40,7 @@ def value_to_db_datetime(value):
 def utc_to_local(dt):
     # change from UTC timezone to current seahub timezone
     tz = timezone.get_default_timezone()
-    utc = dt.replace(tzinfo=timezone.utc)
+    utc = dt.replace(tzinfo=datetime.UTC)
     local = timezone.make_naive(utc, tz)
     return local
 

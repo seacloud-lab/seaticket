@@ -6,6 +6,8 @@ import string
 import random
 
 from django.db import models
+
+from seahub.base.fields import HexUUIDField
 from seahub.utils import get_no_duplicate_obj_name, uuid_str_to_32_chars
 
 
@@ -233,7 +235,7 @@ class KnowledgeBaseViewsManager(models.Manager):
 
 
 class KnowledgeBaseViews(models.Model):
-    project_uuid = models.UUIDField(db_index=True)
+    project_uuid = HexUUIDField(db_index=True)
     details = models.TextField()
 
     objects = KnowledgeBaseViewsManager()

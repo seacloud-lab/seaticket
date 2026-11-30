@@ -4,6 +4,7 @@ import pytest
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.urls import resolve
+from webpack_loader.loaders import WebpackLoader
 
 from seahub.portal import views as portal_views
 from seahub.project import views as project_views
@@ -18,8 +19,8 @@ def test_portal_domain_option_is_only_rendered_on_project_page(factory, real_pro
     real_project.save(update_fields=['settings'])
     captured = {}
 
-    # Keep the real page template and initialization script, without requiring a frontend build.
-    monkeypatch.setattr('webpack_loader.utils.get_as_tags', lambda *args, **kwargs: [])
+    # Keep the real template without requiring frontend build artifacts.
+    monkeypatch.setattr(WebpackLoader, 'get_bundle', lambda self, bundle_name: [])
 
     def render_page(request, template, context):
         captured.update(context)
@@ -27,16 +28,16 @@ def test_portal_domain_option_is_only_rendered_on_project_page(factory, real_pro
 
     if entry == 'project':
         path = '/workspace/%s/project/%s/' % (real_project.workspace_id, real_project.name)
-        request = factory.get(path)
-        request.resolver_match = resolve(path, urlconf='seahub.project.urls')
-        request.user = project_creator
+        http_request = factory.get(path)
+        http_request.resolver_match = resolve(path, urlconf='seahub.project.urls')
+        http_request.user = project_creator
         monkeypatch.setattr(project_views, 'render', render_page)
-        response = project_views.project_view(request, real_project.workspace_id, real_project.name)
+        response = project_views.project_view(http_request, real_project.workspace_id, real_project.name)
     else:
-        request = factory.get('/portal-edit/%s/' % real_project.uuid)
-        request.user = project_creator
+        http_request = factory.get('/portal-edit/%s/' % real_project.uuid)
+        http_request.user = project_creator
         monkeypatch.setattr(portal_views, 'render', render_page)
-        response = portal_views.portal_edit_view(request, str(real_project.uuid))
+        response = portal_views.portal_edit_view(http_request, str(real_project.uuid))
 
     assert response.status_code == 200
     if entry == 'project':
