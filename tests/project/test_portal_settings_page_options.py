@@ -4,7 +4,7 @@ import pytest
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.urls import resolve
-from webpack_loader.utils import get_loader
+from webpack_loader.loaders import WebpackLoader
 
 from seahub.portal import views as portal_views
 from seahub.project import views as project_views
@@ -13,22 +13,14 @@ from seahub.project import views as project_views
 @pytest.mark.django_db
 @pytest.mark.parametrize('enabled', [False, True])
 @pytest.mark.parametrize('entry', ['project', 'portal_edit'])
-def test_portal_domain_option_is_only_rendered_on_project_page(factory, real_project, project_creator, settings, monkeypatch, request, enabled, entry):
+def test_portal_domain_option_is_only_rendered_on_project_page(factory, real_project, project_creator, settings, monkeypatch, enabled, entry):
     settings.ENABLE_PORTAL_DOMAIN = enabled
     real_project.settings = json.dumps({'portal': {'enable_portal': True}})
     real_project.save(update_fields=['settings'])
     captured = {}
 
     # Keep the real template without requiring frontend build artifacts.
-    settings.WEBPACK_LOADER = {
-        **settings.WEBPACK_LOADER,
-        'DEFAULT': {
-            **settings.WEBPACK_LOADER['DEFAULT'],
-            'LOADER_CLASS': 'webpack_loader.loaders.FakeWebpackLoader',
-        },
-    }
-    get_loader.cache_clear()
-    request.addfinalizer(get_loader.cache_clear)
+    monkeypatch.setattr(WebpackLoader, 'get_bundle', lambda self, bundle_name: [])
 
     def render_page(request, template, context):
         captured.update(context)
