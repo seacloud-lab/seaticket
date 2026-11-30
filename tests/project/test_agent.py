@@ -381,24 +381,36 @@ def test_portal_email_processing_status_uses_only_the_latest_email_run(limited_s
     assert api.update_rows.call_count == 0
 
 
+def test_portal_email_processing_status_queries_1000_emails_in_one_batch():
+    source_ids = [f'2_{thread_id}' for thread_id in range(1, 1001)]
+    api = Mock()
+    api.query_rows.return_value = {'results': []}
+
+    statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
+
+    assert statuses == dict.fromkeys(source_ids, 'unprocessed')
+    api.query_rows.assert_called_once()
+    assert api.query_rows.call_args.kwargs['params'] == ['email', *source_ids]
+
+
 def test_portal_email_processing_status_keeps_successful_batches_on_timeout():
-    source_ids = [f'2_{thread_id}' for thread_id in range(1, 202)]
+    source_ids = [f'2_{thread_id}' for thread_id in range(1, 2002)]
     api = Mock()
     api.query_rows.side_effect = [
         {'results': [{'owner_source_id': source_ids[0], 'status': 'completed', 'latest_run_id': 1}]},
         ReadTimeout('Run query timed out'),
-        {'results': [{'owner_source_id': source_ids[200], 'status': 'completed', 'latest_run_id': 2}]},
+        {'results': [{'owner_source_id': source_ids[-1], 'status': 'completed', 'latest_run_id': 2}]},
     ]
 
     statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
 
     assert [statuses[source_id] for source_id in source_ids] == (
-        ['processed'] + ['unprocessed'] * 99 + ['unavailable'] * 100 + ['processed']
+        ['processed'] + ['unprocessed'] * 999 + ['unavailable'] * 1000 + ['processed']
     )
     assert [call.kwargs['params'] for call in api.query_rows.call_args_list] == [
-        ['email', *source_ids[:100]],
-        ['email', *source_ids[100:200]],
-        ['email', *source_ids[200:]],
+        ['email', *source_ids[:1000]],
+        ['email', *source_ids[1000:2000]],
+        ['email', *source_ids[2000:]],
     ]
 
 

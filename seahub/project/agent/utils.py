@@ -523,7 +523,7 @@ def get_portal_email_processing_statuses(seadb_api, project_uuid, source_ids):
     """Use the latest run's execution status and isolate failed batches."""
     statuses = dict.fromkeys(source_ids, LOG_STATUS_UNPROCESSED)
     runs_table = SchemaTables.AGENT_RUNS.table_name()
-    batch_size = 100
+    batch_size = 1000
     for offset in range(0, len(source_ids), batch_size):
         batch = source_ids[offset:offset + batch_size]
         placeholders = ', '.join('?' for _ in batch)
