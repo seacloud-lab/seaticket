@@ -10,14 +10,13 @@ import logging
 import hashlib
 import tempfile
 import unicodedata
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 from django.urls import reverse
 from django.core.mail import EmailMessage
 from django.shortcuts import render
 from django.template import loader
-from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.http import HttpResponseRedirect
 from urllib.parse import quote
@@ -488,7 +487,7 @@ def time_str_to_utc_time(time_str):
         # python 3.12 can convert but 3.10 not support
         time_str = time_str[:-1] + '+00:00'
     dt = datetime.fromisoformat(time_str)
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 def rreplace(s, old, new, occurrence):
     li = s.rsplit(old, occurrence)
