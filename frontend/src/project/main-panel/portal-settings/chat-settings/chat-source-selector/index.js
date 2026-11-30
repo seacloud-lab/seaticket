@@ -230,7 +230,7 @@ const PortalChatSourceSelector = ({ connections, disabled, value: oldValue, onCh
                   size={28}
                   onChange={setSearchValue}
                   onClear={() => setSearchValue('')}
-                  isShowClearIcon={true}
+                  isShowClearIcon={searchValue ? true : false}
                 />
               </div>
               <div className={classNames('portal-chat-source-list', { 'empty': sectionList.length === 0 })}>
