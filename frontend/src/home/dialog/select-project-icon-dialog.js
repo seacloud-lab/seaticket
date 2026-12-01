@@ -49,7 +49,7 @@ class SelectProjectIconDialog extends React.Component {
             onClick={onBack}
             onKeyDown={this.onBackKeyDown}
           />
-          <span>{gettext('Select icon')}</span>
+          <span className="text-truncate">{gettext('Select icon')}</span>
         </ModalHeader>
         <ModalBody>
           <SelectProjectIconContent

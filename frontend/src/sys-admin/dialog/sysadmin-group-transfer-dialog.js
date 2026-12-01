@@ -45,7 +45,7 @@ class SysAdminTransferGroupDialog extends React.Component {
     return (
       <Modal isOpen={true} toggle={this.props.toggleDialog}>
         <ModalHeader toggle={this.props.toggleDialog}>
-          <span dangerouslySetInnerHTML={{ __html: msg }}></span>
+          <span className="d-block text-truncate" dangerouslySetInnerHTML={{ __html: msg }}></span>
         </ModalHeader>
         <ModalBody>
           <UserSelect

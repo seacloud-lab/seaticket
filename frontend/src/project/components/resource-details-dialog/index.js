@@ -265,7 +265,7 @@ const ResourceDetailsDialog = forwardRef(({
             )}
           </div>
           {currentResourceDetails && moreOptions.length > 0 && (
-            <Dropdown className="seaqa-resource-more-options-dropdown mr-2" isOpen={isMoreMenuOpen} toggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}>
+            <Dropdown className="seaqa-resource-more-options-dropdown" isOpen={isMoreMenuOpen} toggle={() => setIsMoreMenuOpen(!isMoreMenuOpen)}>
               <DropdownToggle tag="span">
                 <IconButton className="more-btn" icon="more" title={gettext('More')}/>
               </DropdownToggle>
