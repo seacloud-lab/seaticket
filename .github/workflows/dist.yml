@@ -1,4 +1,4 @@
-name: SeaQA Web Dist CI
+name: SeaTicket Dist CI
 
 on:
   push:
