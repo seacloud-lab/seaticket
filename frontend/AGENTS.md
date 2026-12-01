@@ -167,6 +167,11 @@ imports must follow this convention.
 - `Implementation`: keep components focused and preserve existing import order.
 - `Reuse`: prefer existing project components and styles over duplicates.
 - `Visible text`: add new strings to the established i18n catalogs.
+- When generating frontend code, add new unit tests only for functions in
+  `utils` modules, including feature-local `utils` modules. Use component tests
+  for user interactions such as keyboard input, focus changes, and dialog
+  behavior. Skip tests that only assert visual details such as size, color, or
+  spacing. See `review-rules/code-reviewer.md` for the corresponding review rules.
 - `Tests`: place all frontend unit, component, and integration test files under
   `src/tests/`, mirroring the tested source path where practical. For example,
   test `src/utils/date.js` in `src/tests/utils/date.test.js`. Keep test-only
