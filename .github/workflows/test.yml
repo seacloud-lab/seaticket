@@ -1,4 +1,4 @@
-name: SeaQA Web Test CI
+name: SeaTicket Test CI
 
 on:
   pull_request:
