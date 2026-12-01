@@ -267,7 +267,9 @@ class ProjectAPITokenDialog extends React.Component {
 
     return (
       <Modal isOpen toggle={toggle} size="lg" className="project-api-token-dialog" autoFocus={false}>
-        <ModalHeader toggle={toggle}>{gettext('API token')} <span className="text-primary">{projectName}</span></ModalHeader>
+        <ModalHeader toggle={toggle}>
+          <span className="d-block text-truncate">{gettext('API token')} <span className="text-primary">{projectName}</span></span>
+        </ModalHeader>
         <ModalBody>
           <div className="modal-header-container">
             <Table className="create-form-table">

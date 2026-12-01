@@ -11,8 +11,6 @@ import ProjectSettingContent from '../components/project-setting-content';
 import Project from '../models/project';
 import SelectProjectIconDialog from './select-project-icon-dialog';
 
-import './create-project-dialog.css';
-
 const gettext = window.gettext;
 
 const propTypes = {

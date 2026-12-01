@@ -42,8 +42,14 @@ Report an issue only when all of the following are true:
 
 Do not force uncertain evidence into a defect classification. Put it under `Manual Confirmation` instead. Do not report pure style preferences, unrelated refactoring suggestions, pre-existing issues, or speculative concerns that cannot be demonstrated from the change.
 
-## Frontend Test File Placement
+## Frontend Test Scope and Placement
 
+- Add new unit tests only for functions in frontend `utils` modules, including
+  feature-local `utils` modules. Assess missing unit-test coverage only for
+  those functions.
+- Component tests can cover user interactions such as keyboard input, focus
+  changes, and dialog behavior. Skip requests for tests that only assert visual
+  details such as size, color, or spacing.
 - Keep frontend test files under `frontend/src/tests/`. This includes unit,
   component, and integration tests, whether named `*.test.*`, `*.spec.*`, or
   placed in an `__tests__` directory.

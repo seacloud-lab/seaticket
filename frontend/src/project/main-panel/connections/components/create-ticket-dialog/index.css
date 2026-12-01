@@ -24,10 +24,6 @@
   height: 250px;
 }
 
-.seaqa-create-ticket-dialog .modal-footer .btn {
-  height: 38px;
-}
-
 .seaqa-create-ticket-dialog .modal-footer .seaqa-loading-icon {
   height: 16px;
   width: 16px;

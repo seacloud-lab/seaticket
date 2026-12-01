@@ -6,6 +6,8 @@ import IconButton from '../icon-button';
 import './index.css';
 
 const ModalHeader = ({ children, ...props }) => {
+  const isTextTitle = typeof children === 'string' || typeof children === 'number';
+
   return (
     <DefaultModalHeader {...props} close={
       <button
@@ -19,7 +21,7 @@ const ModalHeader = ({ children, ...props }) => {
         <IconButton icon="close" className="seaqa-modal-close-inner" />
       </button>
     }>
-      {children}
+      {isTextTitle ? <span className="d-block text-truncate">{children}</span> : children}
     </DefaultModalHeader>
   );
 };
