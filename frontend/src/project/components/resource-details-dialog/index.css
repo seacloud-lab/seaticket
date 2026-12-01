@@ -33,7 +33,6 @@
 }
 
 .seaqa-resource-details-dialog .modal-content .modal-header {
-  flex-shrink: 0;
   height: 37px;
 }
 
@@ -48,10 +47,11 @@
   max-width: 400px;
 }
 
-.seaqa-resource-details-dialog .modal-header .modal-title .ticket-create-more-options-dropdown .seaqa-icon-btn {
+.seaqa-resource-details-dialog .modal-header .modal-title .seaqa-resource-more-options-dropdown,
+.seaqa-resource-details-dialog .modal-header .modal-title .seaqa-resource-more-options-dropdown .seaqa-icon-btn,
+.seaqa-resource-details-dialog .modal-header .seaqa-modal-close-inner {
   height: 28px;
   width: 28px;
-  margin-right: -16px;
 }
 
 .seaqa-resource-details-dialog .modal-content .modal-header .seaqa-modal-close.close {
@@ -95,9 +95,7 @@
 
 .seaqa-resource-details-dialog .modal-content .modal-body {
   overflow: auto;
-  flex: 1;
   min-height: 0;
-  padding: 16px;
 }
 
 .seaqa-resource-details-dialog .seaqa-resource-type-avatar {

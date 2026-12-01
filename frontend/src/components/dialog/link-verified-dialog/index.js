@@ -39,8 +39,8 @@ const LinkVerifiedDialog = ({
         </div>
       </ModalBody>
       <ModalFooter>
-        <Button onClick={copyLink} className="m-0 mr-2">{gettext('Copy link')}</Button>
-        <Button color="primary" className="m-0" onClick={openLink}>{gettext('Open link')}</Button>
+        <Button onClick={copyLink}>{gettext('Copy link')}</Button>
+        <Button color="primary" onClick={openLink}>{gettext('Open link')}</Button>
       </ModalFooter>
     </Modal>
   );

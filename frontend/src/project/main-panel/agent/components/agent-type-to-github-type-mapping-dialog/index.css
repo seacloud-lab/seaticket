@@ -3,11 +3,6 @@
   width: 602px;
 }
 
-.agent-type-mapping-github-type-modal .modal-header,
-.agent-type-mapping-github-type-modal .modal-footer {
-  border-color: var(--bs-border-tertiary-color);
-}
-
 .agent-type-mapping-github-type-modal .modal-content {
   overflow: hidden;
   height: 100%;
