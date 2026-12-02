@@ -63,7 +63,9 @@ const CustomizeNameDialog = ({
       </ModalBody>
       <ModalFooter>
         <Button color="secondary" onClick={onToggle}>{gettext('Cancel')}</Button>
-        <Button color="primary" disabled={isSubmitDisabled} onClick={handleSubmit}>{gettext('Submit')}</Button>
+        <Button color="primary" disabled={isSubmitDisabled} onClick={handleSubmit}>
+          {isSubmitting ? gettext('Submitting...') : gettext('Submit')}
+        </Button>
       </ModalFooter>
     </Modal>
   );
