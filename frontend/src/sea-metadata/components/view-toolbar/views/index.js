@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import classNames from 'classnames';
 import { IconButton, CustomizeNameDialog } from '@/components';
 import { gettext } from '@/constants';
 import { useViewsData } from '@/sea-metadata/hooks';
+import { handleButtonKeyDown } from '@/sea-metadata/utils/keyboard';
 import { isFunction } from '@/utils/type-detection';
 import { useSeaMetadataContext } from '../../../context-provider';
 import AllViews from './all-views';
@@ -16,13 +17,20 @@ const Views = ({ view, toggleView, hideScrollControls = false }) => {
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
   const [canViewsScroll, setViewsScroll] = useState(true);
+  const [tabStripWidth, setTabStripWidth] = useState(0);
+  const [popoverViewID, setPopoverViewID] = useState(null);
   const [isShowViewNameDialog, setIsShowViewNameDialog] = useState(false);
 
   const isRenameRef = useRef(false);
+  const viewsRef = useRef(null);
   const viewsNavContainerRef = useRef(null);
-  const isDidMount = useRef(false);
+  const leftScrollOverlayRef = useRef(null);
+  const rightScrollOverlayRef = useRef(null);
+  const addViewRef = useRef(null);
+  const initialScrollDoneRef = useRef(false);
 
   const { isLoading, viewsData, viewID, insertView, modifyView, moveView, duplicateView, deleteView, getViewById } = useViewsData();
+  const loadedViewID = view?._id;
 
   const allViews = useMemo(() => {
     if (isLoading) return [];
@@ -35,6 +43,8 @@ const Views = ({ view, toggleView, hideScrollControls = false }) => {
     });
   }, [isLoading, viewsData, view]);
 
+  const canInsertView = useMemo(() => context.canInsertView(), [context]);
+
   const openViewNameDialog = useCallback((isRename) => {
     isRenameRef.current = Boolean(isRename);
     setIsShowViewNameDialog(true);
@@ -46,34 +56,19 @@ const Views = ({ view, toggleView, hideScrollControls = false }) => {
   }, []);
 
   const checkAvailableScrollType = useCallback(() => {
-    let { offsetWidth, scrollWidth, scrollLeft } = viewsNavContainerRef.current;
-    let _canScrollPrev = false;
-    let _canScrollNext = false;
-    if (scrollLeft > 0) {
-      _canScrollPrev = true;
-    }
-    if (scrollLeft + offsetWidth + 1 < scrollWidth) {
-      _canScrollNext = true;
-    }
-    if (_canScrollPrev !== canScrollPrev || _canScrollNext !== canScrollNext) {
-      setCanScrollPrev(_canScrollPrev);
-      setCanScrollNext(_canScrollNext);
-    }
-  }, [canScrollPrev, canScrollNext]);
-
-  const isContainerOverflowing = useCallback(() => {
-    if (!viewsNavContainerRef.current) {
-      return false;
-    }
-    const container = viewsNavContainerRef.current;
-    const containerWidth = container.offsetWidth;
-    const childrenTotalWidth = container.scrollWidth;
-    return childrenTotalWidth > containerWidth;
+    const { clientWidth, scrollWidth, scrollLeft } = viewsNavContainerRef.current;
+    setTabStripWidth(clientWidth);
+    // Measure the space tabs would have without the “All views” button.
+    const views = viewsRef.current;
+    const { paddingLeft, paddingRight } = window.getComputedStyle(views);
+    const horizontalPadding = parseFloat(paddingLeft) + parseFloat(paddingRight);
+    const availableWidth = views.clientWidth - horizontalPadding - (addViewRef.current?.offsetWidth || 0);
+    const needsAllViews = scrollWidth > Math.round(availableWidth);
+    setViewsScroll(needsAllViews);
+    setCanScrollPrev(scrollLeft > 0);
+    setCanScrollNext(scrollLeft + clientWidth + 1 < scrollWidth);
+    return needsAllViews;
   }, []);
-
-  const onScroll = useCallback(() => {
-    checkAvailableScrollType();
-  }, [checkAvailableScrollType]);
 
   const onWheel = useCallback((event) => {
     if (hideScrollControls) return;
@@ -91,174 +86,167 @@ const Views = ({ view, toggleView, hideScrollControls = false }) => {
     }
   }, [hideScrollControls]);
 
-  const onScrollControlClick = useCallback((type) => {
-    const { offsetWidth, scrollWidth, scrollLeft } = viewsNavContainerRef.current;
-    let targetScrollLeft;
-    if (type === 'left') {
-      if (scrollLeft === 0) return;
-      targetScrollLeft = Math.max(scrollLeft - offsetWidth, 0);
+  const onScrollControlClick = useCallback((direction, event) => {
+    const container = viewsNavContainerRef.current;
+    const { clientWidth, scrollWidth } = container;
+    const left = direction === 'right' ? scrollWidth - clientWidth : 0;
+    if (event.detail === 0) {
+      const edgeTab = direction === 'right' ? container.lastElementChild : container.firstElementChild;
+      edgeTab?.focus({ preventScroll: true });
     }
-    else if (type === 'right') {
-      if (scrollLeft + offsetWidth === scrollWidth) return;
-      targetScrollLeft = Math.min(scrollLeft + offsetWidth, scrollWidth - offsetWidth);
-    }
-
-    let timer = null;
-    const startScrollLeft = scrollLeft;
-    const distance = targetScrollLeft - startScrollLeft;
-    const stepCount = 20;
-    let currentStep = 0;
-    timer = setInterval(() => {
-      currentStep++;
-      const progress = currentStep / stepCount;
-      const easeProgress = 1 - Math.pow(1 - progress, 3);
-      const newScrollLeft = startScrollLeft + distance * easeProgress;
-      viewsNavContainerRef.current.scrollLeft = newScrollLeft;
-      if (currentStep >= stepCount) {
-        viewsNavContainerRef.current.scrollLeft = targetScrollLeft;
-        clearInterval(timer);
-      }
-    }, 16);
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    container.scrollTo({ left, behavior: reducedMotion ? 'auto' : 'smooth' });
   }, []);
 
-  const handleInsertView = useCallback((name) => {
-    return insertView(name).then(view => {
-      setTimeout(() => viewsNavContainerRef.current.scrollLeft = 100000, 10);
-    });
-  }, [insertView]);
+  const updateScrollBySelectView = useCallback((container, selectedTab) => {
+    const { clientWidth, scrollWidth, scrollLeft } = container;
+    const maxScroll = scrollWidth - clientWidth;
+    if (maxScroll <= 0) return;
 
-  const updateScrollBySelectView = useCallback((viewID, viewIndex) => {
-    if (!viewsNavContainerRef.current) return;
-    const { offsetWidth, scrollWidth } = viewsNavContainerRef.current;
-    if (viewIndex === 0) {
-      viewsNavContainerRef.current.scrollLeft = 0;
-      return;
-    }
-    if (viewIndex === allViews.length - 1) {
-      viewsNavContainerRef.current.scrollLeft = scrollWidth - offsetWidth;
-      return;
-    }
-    const targetViewElement = document.getElementById(`${context.id}-view-${viewID}`);
-    if (!targetViewElement) return;
-    const { left: viewsLeft } = viewsNavContainerRef.current.getBoundingClientRect();
-    const { left: viewLeft } = targetViewElement.getBoundingClientRect();
-    const left = viewLeft - viewsLeft;
+    const viewportLeft = container.getBoundingClientRect().left + container.clientLeft;
+    const viewportRight = viewportLeft + clientWidth;
+    const leftOverlay = leftScrollOverlayRef.current?.getBoundingClientRect();
+    const rightOverlay = rightScrollOverlayRef.current?.getBoundingClientRect();
+    const leftInset = leftOverlay && leftOverlay.left < viewportRight
+      ? Math.max(0, Math.min(viewportRight, leftOverlay.right) - viewportLeft) : 0;
+    const rightInset = rightOverlay && rightOverlay.right > viewportLeft
+      ? Math.max(0, viewportRight - Math.max(viewportLeft, rightOverlay.left)) : 0;
+    const { left, right } = selectedTab.getBoundingClientRect();
+    const tabStart = left - viewportLeft + scrollLeft;
+    const tabEnd = right - viewportLeft + scrollLeft;
 
-    // Judge whether the target element is within the visible area
-    if (left < 0 || left > offsetWidth) {
-      const childElements = viewsNavContainerRef.current.children;
-      let totalWidth = 0;
-      for (let index = 0; index <= viewIndex; index++) {
-        if (!childElements[index]) break;
-        totalWidth += childElements[index].offsetWidth;
-      }
-      viewsNavContainerRef.current.scrollLeft = totalWidth > offsetWidth ? totalWidth - offsetWidth : 0;
-    }
-  }, [allViews, context]);
+    // At the ends of the strip, the corresponding overlay is hidden.
+    const isVisibleAt = (position) => {
+      const visibleStart = position > 0 ? leftInset : 0;
+      const visibleEnd = clientWidth - (position + 1 < maxScroll ? rightInset : 0);
+      return tabStart - position >= visibleStart - 1 && tabEnd - position <= visibleEnd + 1;
+    };
+    if (isVisibleAt(scrollLeft)) return;
 
-  useEffect(() => {
+    const firstVisibleScroll = Math.ceil(tabEnd - clientWidth + rightInset);
+    const lastVisibleScroll = Math.floor(tabStart - leftInset);
+    const nearestScroll = Math.max(0, Math.min(maxScroll, Math.max(firstVisibleScroll, Math.min(scrollLeft, lastVisibleScroll))));
+    const visibleScroll = [nearestScroll, 0, maxScroll].find(isVisibleAt);
+    // If the tab cannot fit, reveal its leading edge.
+    container.scrollLeft = visibleScroll ?? lastVisibleScroll;
+  }, []);
+
+  const selectViewFromPopover = useCallback((id) => {
+    toggleView(id);
+    setPopoverViewID(id);
+  }, [toggleView]);
+
+  useLayoutEffect(() => {
+    const needsAllViews = checkAvailableScrollType();
+    if (needsAllViews !== canViewsScroll) return;
+
+    const selectedFromPopover = popoverViewID !== null && popoverViewID === viewID;
+    if (popoverViewID !== null) setPopoverViewID(null);
+    // The tools can narrow the tab strip once the selected view's metadata loads.
+    const shouldScrollInitially = !initialScrollDoneRef.current && viewID && viewID === loadedViewID;
+    if (!shouldScrollInitially && !selectedFromPopover) return;
+
+    const container = viewsNavContainerRef.current;
+    const selectedTab = container.querySelector('.sea-metadata-view-item[aria-current="true"]');
+    if (!selectedTab || !container.clientWidth) return;
+
+    if (shouldScrollInitially) initialScrollDoneRef.current = true;
+    updateScrollBySelectView(container, selectedTab);
     checkAvailableScrollType();
-  }, [allViews, checkAvailableScrollType]);
+  }, [
+    allViews, canInsertView, canViewsScroll, hideScrollControls, viewID, loadedViewID,
+    popoverViewID, tabStripWidth, updateScrollBySelectView, checkAvailableScrollType,
+  ]);
 
   useEffect(() => {
-    const dom = viewsNavContainerRef.current;
-    const handleResize = () => {
-      if (!dom) return;
-      setViewsScroll(isContainerOverflowing());
-    };
-    const resizeObserver = new ResizeObserver(handleResize);
-    dom && resizeObserver.observe(dom);
-
-    return () => {
-      dom && resizeObserver.unobserve(dom);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!view?._id) return;
-    if (isDidMount.current) return;
-    const viewIndex = allViews.findIndex(v => v._id === viewID);
-    if (viewIndex === -1) return;
-    updateScrollBySelectView(viewID, viewIndex);
-    isDidMount.current = true;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(checkAvailableScrollType);
+    observer.observe(viewsRef.current);
+    observer.observe(viewsNavContainerRef.current);
+    return () => observer.disconnect();
+  }, [checkAvailableScrollType]);
 
   const deleteAble = allViews.length > 1 && context.canDeleteView();
   const moveAble = context.canMoveView();
   const duplicateAble = context.canDuplicateView();
   const modifyAble = context.canModifyView();
+  const canSelectView = isFunction(toggleView);
+  const showScrollControls = canViewsScroll && !hideScrollControls;
 
   return (
     <>
-      <div className="sea-metadata-views">
-        {!hideScrollControls && canViewsScroll && canScrollPrev && (
-          <div className="sea-metadata-views-nav-scroll-btns sea-metadata-views-nav-scroll-btns-left">
-            <IconButton
-              icon="arrow-left"
-              className='scroll-control-btn'
-              onClick={() => onScrollControlClick('left')}
-              title={gettext('Scroll to the left')}
-              aria-label={gettext('Scroll to the left')}
-            />
+      <div className="sea-metadata-views" ref={viewsRef}>
+        {showScrollControls && (
+          <div className="sea-metadata-views-nav-scroll-btns sea-metadata-views-nav-scroll-btns-left" ref={leftScrollOverlayRef}>
+            {canScrollPrev && (
+              <IconButton
+                icon="arrow-left"
+                className="scroll-control-btn"
+                role="button"
+                tabIndex={0}
+                onKeyDown={handleButtonKeyDown}
+                onClick={(event) => onScrollControlClick('left', event)}
+                title={gettext('Scroll to the left')}
+                aria-label={gettext('Scroll to the left')}
+              />
+            )}
           </div>
         )}
         <div
           ref={viewsNavContainerRef}
-          onScroll={onScroll}
+          onScroll={checkAvailableScrollType}
           onWheel={onWheel}
-          className={classNames('sea-metadata-views-nav-container', { 'no-scroll': hideScrollControls }, canViewsScroll ? 'mr-2' : '')}
+          className={classNames('sea-metadata-views-nav-container', { 'no-scroll': hideScrollControls, 'mr-2': canViewsScroll })}
         >
-          {allViews.map(v => {
-            const isSelect = isFunction(toggleView) && v._id === viewID;
-            return (
-              <ViewItem
-                key={v._id}
-                isSelect={isSelect}
-                view={v}
-                modifyAble={modifyAble}
-                deleteAble={deleteAble}
-                moveAble={moveAble}
-                duplicateAble={duplicateAble}
-                onSelect={toggleView}
-                onModify={() => openViewNameDialog(true)}
-                onMove={moveView}
-                onDelete={deleteView}
-                onDuplicate={duplicateView}
-              />
-            );
-          })}
-        </div>
-        {canViewsScroll && (
-          <>
-            {!hideScrollControls && canScrollNext &&
-              <div className="sea-metadata-views-nav-scroll-btns sea-metadata-views-nav-scroll-btns-right">
-                <IconButton
-                  icon="arrow-right"
-                  className='scroll-control-btn'
-                  onClick={() => onScrollControlClick('right')}
-                  title={gettext('Scroll to the right')}
-                  aria-label={gettext('Scroll to the right')}
-                />
-              </div>
-            }
-            <AllViews
-              viewID={viewID}
-              allViews={allViews}
+          {allViews.map(v => (
+            <ViewItem
+              key={v._id}
+              isSelect={canSelectView && v._id === viewID}
+              view={v}
+              modifyAble={modifyAble}
+              deleteAble={deleteAble}
+              moveAble={moveAble}
+              duplicateAble={duplicateAble}
+              onSelect={toggleView}
+              onModify={() => openViewNameDialog(true)}
               onMove={moveView}
-              toggleView={(viewID, viewIndex) => {
-                toggleView(viewID);
-                updateScrollBySelectView(viewID, viewIndex);
-              }}
+              onDelete={deleteView}
+              onDuplicate={duplicateView}
             />
-          </>
+          ))}
+        </div>
+        {showScrollControls && (
+          <div className="sea-metadata-views-nav-scroll-btns sea-metadata-views-nav-scroll-btns-right" ref={rightScrollOverlayRef}>
+            {canScrollNext && (
+              <IconButton
+                icon="arrow-right"
+                className="scroll-control-btn"
+                role="button"
+                tabIndex={0}
+                onKeyDown={handleButtonKeyDown}
+                onClick={(event) => onScrollControlClick('right', event)}
+                title={gettext('Scroll to the right')}
+                aria-label={gettext('Scroll to the right')}
+              />
+            )}
+          </div>
         )}
-        {context.canInsertView() &&
-          <div style={{ borderLeft: '1px solid var(--bs-border-tertiary-color)' }}>
+        {canViewsScroll && (
+          <AllViews
+            viewID={viewID}
+            allViews={allViews}
+            onMove={moveView}
+            toggleView={selectViewFromPopover}
+          />
+        )}
+        {canInsertView &&
+          <div className="sea-metadata-add-view-wrapper" ref={addViewRef}>
             <IconButton
               icon="plus"
-              className="ml-2"
+              className="mx-2"
+              role="button"
+              tabIndex={0}
+              onKeyDown={handleButtonKeyDown}
               onClick={() => openViewNameDialog()}
               title={gettext('Add view')}
               aria-label={gettext('Add view')}
@@ -271,7 +259,7 @@ const Views = ({ view, toggleView, hideScrollControls = false }) => {
           title={isRenameRef.current ? gettext('Rename view') : gettext('New view')}
           value={isRenameRef.current ? (getViewById(view._id)?.name || '') : ''}
           onToggle={closeViewNameDialog}
-          onSubmit={isRenameRef.current ? (name) => modifyView(view._id, { name }) : handleInsertView}
+          onSubmit={isRenameRef.current ? (name) => modifyView(view._id, { name }) : insertView}
         />
       )}
     </>

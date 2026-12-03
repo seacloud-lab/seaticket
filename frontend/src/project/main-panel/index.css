@@ -26,7 +26,8 @@
 
 .seaqa-project-main-panel .sea-metadata .sea-metadata-views {
   position: relative;
-  padding-left: 0;
+  padding: 0;
+  height: 24px;
 }
 
 .seaqa-project-main-panel .sea-metadata .sea-metadata-view-tools {

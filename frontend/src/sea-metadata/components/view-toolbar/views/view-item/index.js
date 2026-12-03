@@ -4,6 +4,7 @@ import { Icon, CommonOperationConfirmationDialog, ClickOutside, ModalPortal } fr
 import { gettext } from '@/constants';
 import { isFunction } from '@/utils/type-detection';
 import { useSeaMetadataContext } from '../../../../context-provider';
+import { handleButtonKeyDown } from '../../../../utils/keyboard';
 
 import './index.css';
 
@@ -25,7 +26,6 @@ const ViewItem = ({
   const [dropRelativePosition, setDropRelativePosition] = useState('');
   const [isShowDeleteConfirmationDialog, setIsShowDeleteConfirmationDialog] = useState(false);
 
-  const containerRef = useRef(null);
   const viewRef = useRef(null);
   const downBtnRef = useRef(null);
   const menuStyle = useRef({});
@@ -34,7 +34,7 @@ const ViewItem = ({
 
   const onDragStart = useCallback((event) => {
     event.stopPropagation();
-    event.dataTransfer.setDragImage(containerRef.current, 10, 10);
+    event.dataTransfer.setDragImage(viewRef.current, 10, 10);
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', view._id);
     event.dataTransfer.setData('application/sea-metadata-view-instance', context.id);
@@ -76,8 +76,8 @@ const ViewItem = ({
   }, [view, dropRelativePosition, onMove, context]);
 
   const openDropdownMenu = useCallback(() => {
-    const { left, bottom } = viewRef.current.getBoundingClientRect();
-    menuStyle.current = { left, top: bottom - 4 };
+    const { left, bottom, width } = viewRef.current.getBoundingClientRect();
+    menuStyle.current = { left: left + width - 24, top: bottom - 4 };
     setIsShowDropdownMenu(true);
   }, []);
 
@@ -142,33 +142,39 @@ const ViewItem = ({
   return (
     <>
       <div
-        className={classnames('sea-metadata-view-container', {
+        className={classnames('sea-metadata-view-item', {
+          'active': isSelect,
+          'disabled': !isFunction(onSelect),
           'sea-metadata-view-next-position-before': dropRelativePosition === 'before',
           'sea-metadata-view-next-position-after': dropRelativePosition === 'after'
         })}
-        ref={containerRef}
+        tabIndex={0}
+        role="button"
+        aria-current={isSelect ? 'true' : undefined}
+        ref={viewRef}
         id={`${context.id}-view-${view._id}`}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          handleButtonKeyDown(event);
+        }}
+        onClick={() => onSelect && onSelect(view._id)}
         { ...props }
       >
-        <div
-          className={classnames('sea-metadata-view-item', { 'active': isSelect, 'disabled': !isFunction(onSelect) })}
-          onClick={() => onSelect && onSelect(view._id)} key={view._id}
-          ref={viewRef}
-        >
-          {view.name}
-          {view.is_locked && (
-            <Icon symbol="lock" className="sea-metadata-view-lock-icon" title={gettext('Lock view (view settings cannot be changed)')} />
-          )}
-          {isSelect && context.getSetting('canManageView', true) && (
-            <div
-              className="sea-metadata-view-item-operation-down"
-              onClick={openDropdownMenu}
-              ref={downBtnRef}
-            >
-              <Icon symbol="arrow-down" />
-            </div>
-          )}
-        </div>
+        {view.name}
+        {view.is_locked && (
+          <Icon symbol="lock" className="sea-metadata-view-lock-icon" title={gettext('Lock view (view settings cannot be changed)')} />
+        )}
+        {isSelect && context.getSetting('canManageView', true) && (
+          <div
+            className="sea-metadata-view-item-operation-down"
+            onClick={openDropdownMenu}
+            ref={downBtnRef}
+            tabIndex={0}
+            role="button"
+          >
+            <Icon symbol="arrow-down" />
+          </div>
+        )}
       </div>
       {isShowDeleteConfirmationDialog && (
         <CommonOperationConfirmationDialog

@@ -3,6 +3,7 @@ import { IconButton, SearchInput } from '@/components';
 import { gettext, KeyCodes } from '@/constants';
 import { EVENT_BUS_TYPE } from '../../constants';
 import { useSeaMetadataContext } from '../../context-provider';
+import { handleButtonKeyDown } from '../../utils/keyboard';
 
 import './index.css';
 
@@ -58,7 +59,10 @@ const Searcher = ({ viewId, onChange }) => {
       {!isSearchActive &&
         <IconButton
           icon="search"
+          role="button"
+          tabIndex={0}
           onClick={onToggleSearch}
+          onKeyDown={handleButtonKeyDown}
           title={gettext('Search')}
           aria-label={gettext('Search')}
         />
