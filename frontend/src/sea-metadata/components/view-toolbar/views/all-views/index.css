@@ -9,9 +9,13 @@
 
 .sea-metadata-all-views-btn {
   width: 90px;
-  height: 26px;
-  line-height: 26px;
+  height: 24px;
+  line-height: 24px;
   color: var(--bs-body-color);
+}
+
+.sea-metadata-all-views-btn:focus-visible {
+  outline-offset: -2px;
 }
 
 .sea-metadata-all-views-btn .seaqa-icon-svg-arrow-down {
@@ -91,7 +95,7 @@
 
 .sea-metadata-all-views-popover .sea-metadata-all-views-item-next-position-before::before {
   content: '';
-  border: 0.5px solid #555;
+  border: 0.5px solid var(--bs-input-focus-border-color);
   border-radius: 1px;
   position: absolute;
   top: 0px;
@@ -101,7 +105,7 @@
 
 .sea-metadata-all-views-popover .sea-metadata-all-views-item-next-position-after::after {
   content: '';
-  border: 0.5px solid #555;
+  border: 0.5px solid var(--bs-input-focus-border-color);
   border-radius: 1px;
   position: absolute;
   bottom: 0px;

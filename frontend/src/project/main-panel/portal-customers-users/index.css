@@ -26,31 +26,6 @@
   overflow: hidden;
 }
 
-.portal-customers-users-view-tabs .sea-metadata-view-container {
-  padding: 0 12px;
-}
-
-.portal-customers-users-view-tabs .sea-metadata-view-container:first-child {
-  padding-left: 0;
-}
-
-.portal-customers-users-view-tabs .sea-metadata-view-item {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  font: inherit;
-  color: var(--bs-body-color);
-}
-
-.portal-customers-users-view-tabs .sea-metadata-view-item.active {
-  color: var(--bs-sf-orange);
-}
-
-.portal-customers-users-view-tabs .sea-metadata-view-item:focus-visible {
-  outline: 2px solid var(--bs-primary);
-  outline-offset: 2px;
-}
-
 .portal-invite-users-dialog {
   max-width: 900px;
   margin: 8vh auto 0;

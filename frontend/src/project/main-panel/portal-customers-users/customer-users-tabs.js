@@ -12,16 +12,13 @@ const CustomerUsersTabs = ({ activeTab, onChange, customersTab, usersTab }) => {
     <div className="sea-metadata-views portal-customers-users-view-tabs" role="tablist">
       <div className="sea-metadata-views-nav-container no-scroll">
         {tabs.map(tab => (
-          <div className="sea-metadata-view-container" key={tab.key}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.key}
-              className={classNames('sea-metadata-view-item', { active: activeTab === tab.key })}
-              onClick={() => onChange(tab.key)}
-            >
-              {tab.label}
-            </button>
+          <div
+            key={tab.key}
+            role="button"
+            className={classNames('sea-metadata-view-item', { active: activeTab === tab.key })}
+            onClick={() => onChange(tab.key)}
+          >
+            {tab.label}
           </div>
         ))}
       </div>

@@ -3,6 +3,7 @@ import classnames from 'classnames';
 import { SearchInput, IconButton, CustomizeDropdownItemText, EmptyTip } from '@/components';
 import { gettext, KeyCodes, mediaUrl } from '@/constants';
 import { useSeaMetadataContext } from '../../../../context-provider';
+import { handleButtonKeyDown } from '../../../../utils/keyboard';
 import CustomizePopover from '../../../popover/scoped-popover';
 
 import './index.css';
@@ -118,9 +119,13 @@ const AllViews = ({
       <span className="sea-metadata-all-views-btn-wrapper">
         <IconButton
           icon="arrow-down"
+          role="button"
+          tabIndex={0}
+          aria-expanded={isShowAllViewsPopover}
           className="sea-metadata-all-views-btn"
           ref={viewRef}
           onClick={openAllViewsPopover}
+          onKeyDown={handleButtonKeyDown}
         >
           {gettext('All views')}
         </IconButton>
@@ -147,12 +152,12 @@ const AllViews = ({
               />
             </div>
             <div className="sea-metadata-all-views-content-wrapper" >
-              {views.map((view, index) => {
+              {views.map(view => {
                 return (
                   <div
                     key={view._id}
                     onClick={() => {
-                      toggleView(view._id, index);
+                      toggleView(view._id);
                       closeAllViewsPopover();
                     }}
                     className={classnames('sea-metadata-all-views-item', {
