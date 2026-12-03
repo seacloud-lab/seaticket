@@ -17,10 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  # ---------------------------------------------------------------
-  # Guard: under frontend/src/tests/ only utils-related tests are allowed.
-  # Any other file (e.g. UI component tests) fails the job and blocks merge.
-  # ---------------------------------------------------------------
   frontend-utils-tests:
     name: Frontend - only utils tests allowed
     runs-on: ubuntu-latest
@@ -30,91 +26,11 @@ jobs:
         with:
           fetch-depth: 0   # Full history is required for a correct diff
 
-      - name: Block non-utils tests under frontend/src/tests/
-        run: |
-          set -euo pipefail
-
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-          TESTS_DIR="frontend/src/tests"
-
-          # Fail fast if the SHAs are not usable
-          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
-            echo "::error::Missing base or head SHA for diff."
-            exit 1
-          fi
-
-          # Collect added/modified/renamed/deleted entries. No "|| true":
-          # a failing diff must fail the job instead of being treated as empty.
-          CHANGED_TESTS=$(git diff --name-only --diff-filter=AMRD "$BASE_SHA" "$HEAD_SHA" -- "$TESTS_DIR/")
-
-          # Get renames/deletes with status so we can inspect the SOURCE path.
-          CHANGED_STATUS=$(git diff --name-status --diff-filter=RD "$BASE_SHA" "$HEAD_SHA" -- "$TESTS_DIR/")
-
-          if [ -z "$CHANGED_TESTS" ] && [ -z "$CHANGED_STATUS" ]; then
-            echo "No changes under $TESTS_DIR/, guard passed."
-            exit 0
-          fi
-
-          FORBIDDEN=""
-
-          is_allowed() {
-            local file="$1"
-            local dir base
-            dir=$(dirname "$file")
-            base=$(basename "$file")
-            [ "$dir" = "$TESTS_DIR/utils" ] \
-              || echo "$dir" | grep -qE "/utils(/|$)" \
-              || echo "$base" | grep -qiE '(^|[._-])utils([._-]|$)' \
-              || echo "$base" | grep -qE '\.sh$'
-          }
-
-          # 1) Files that still exist under the tests dir (A/M/R destinations)
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            if is_allowed "$file"; then
-              echo "ALLOWED: $file"
-            else
-              FORBIDDEN="${FORBIDDEN}${file}"$'\n'
-            fi
-          done <<< "$CHANGED_TESTS"
-
-          # 2) Source paths of renames/deletes: moving a test OUT of the
-          #    tests dir, or deleting one, must also be reviewed.
-          while IFS=$'\t' read -r status src dst; do
-            [ -z "${status:-}" ] && continue
-            case "$status" in
-              R*)
-                # A rename whose destination is outside TESTS_DIR is a move-out
-                if [ -n "${dst:-}" ] && ! echo "$dst" | grep -qE "^${TESTS_DIR}/"; then
-                  echo "::error::Test file moved out of $TESTS_DIR: $src -> $dst"
-                  FORBIDDEN="${FORBIDDEN}${src} (moved to ${dst})"$'\n'
-                fi
-                ;;
-              D*)
-                # Deletion of a non-allowed test is also a forbidden change
-                if ! is_allowed "$src"; then
-                  echo "::error::Forbidden test deleted: $src"
-                  FORBIDDEN="${FORBIDDEN}${src} (deleted)"$'\n'
-                fi
-                ;;
-            esac
-          done <<< "$CHANGED_STATUS"
-
-          if [ -n "$FORBIDDEN" ]; then
-            echo "::error::Forbidden changes detected under $TESTS_DIR/. Only utils-related tests are allowed."
-            echo "The following files/changes are not allowed:"
-            printf '%s' "$FORBIDDEN"
-            echo ""
-            echo "Allowed patterns:"
-            echo "  - files under any .../utils/ directory"
-            echo "  - files whose NAME contains 'utils' (e.g. utils.test.ts, date-utils.test.ts)"
-            echo "  - CI helper scripts (*.sh)"
-            echo "Please remove or relocate these files before merging."
-            exit 1
-          fi
-
-          echo "Guard passed: all changed test files are utils-related."
+      - name: Block non-utils frontend tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_frontend_test_paths.py --pr "$BASE_SHA" "$HEAD_SHA"
 
   build:
     runs-on: ubuntu-latest
