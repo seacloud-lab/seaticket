@@ -44,23 +44,17 @@ Do not force uncertain evidence into a defect classification. Put it under `Manu
 
 ## Frontend Test Scope and Placement
 
-- Add new unit tests only for functions in frontend `utils` modules, including
-  feature-local `utils` modules. Assess missing unit-test coverage only for
-  those functions.
-- Component tests can cover user interactions such as keyboard input, focus
-  changes, and dialog behavior. Skip requests for tests that only assert visual
-  details such as size, color, or spacing.
-- Keep frontend test files under `frontend/src/tests/`. This includes unit,
-  component, and integration tests, whether named `*.test.*`, `*.spec.*`, or
-  placed in an `__tests__` directory.
-- Mirror the tested production module's path beneath `src/tests` where
-  practical. For example, tests for `src/utils/date.js` belong in
-  `src/tests/utils/date.test.js`, and tests for
-  `src/project/main-panel/search/filter-by-date/` belong under the matching
-  `src/tests/project/main-panel/search/filter-by-date/` directory.
-- When the current change adds, moves, or materially updates a frontend test
-  outside `src/tests`, report the placement as a P3 finding and recommend moving
-  it. Do not report unchanged legacy test files solely for their location.
+- Check that new or changed frontend tests exercise functions in `utils`
+  modules, including feature-local `utils` modules. Assess missing frontend
+  test coverage only for those functions.
+- Place test files under a `utils/` directory within `frontend/src/tests/`,
+  mirroring the source path where practical. The location rule covers
+  `*.test.*`, `*.spec.*`, and tests in `__tests__` directories matched by Jest.
+  For example, tests for `src/utils/date.js` belong in
+  `src/tests/utils/date.test.js`.
+- Report a placement violation as P3 when a change adds, moves, or materially
+  updates a frontend test. The location exceptions are
+  `src/tests/project/utils.test.js` and `src/tests/portal/color-utils.test.js`.
 - If a test's location also prevents the configured test runner from
   discovering it, report the resulting test coverage gap at the severity
   warranted by its impact.

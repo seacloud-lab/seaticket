@@ -151,6 +151,8 @@ imports must follow this convention.
 
 ## Setup and Commands
 
+- Run `make setup-git` from the repository root to install the pre-commit
+  hook. It checks staged frontend test paths and requires Python 3.9 or newer.
 - `npm install`: install frontend dependencies.
 - `npm run dev`: start the local development server.
 - `npm run build`: create a production bundle.
@@ -167,15 +169,15 @@ imports must follow this convention.
 - `Implementation`: keep components focused and preserve existing import order.
 - `Reuse`: prefer existing project components and styles over duplicates.
 - `Visible text`: add new strings to the established i18n catalogs.
-- When generating frontend code, add new unit tests only for functions in
-  `utils` modules, including feature-local `utils` modules. Use component tests
-  for user interactions such as keyboard input, focus changes, and dialog
-  behavior. Skip tests that only assert visual details such as size, color, or
-  spacing. See `review-rules/code-reviewer.md` for the corresponding review rules.
-- `Tests`: place all frontend unit, component, and integration test files under
-  `src/tests/`, mirroring the tested source path where practical. For example,
-  test `src/utils/date.js` in `src/tests/utils/date.test.js`. Keep test-only
-  helpers under `src/tests/`; production modules must not import them.
+- Add frontend tests only for functions in `utils` modules, including
+  feature-local `utils` modules. Put new test files under a `utils/` directory
+  within `src/tests/`, mirroring the tested source path where practical. For
+  example, test `src/utils/date.js` in `src/tests/utils/date.test.js`.
+- Existing exceptions are `src/tests/project/utils.test.js` and
+  `src/tests/portal/color-utils.test.js`. See `review-rules/code-reviewer.md`
+  for the review rules.
+- Keep test-only helpers under `src/tests/`. Production modules must not
+  import them.
 
 ## Review
 
