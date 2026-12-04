@@ -1,11 +1,10 @@
 process.env.NODE_ENV = 'development';
 process.env.BABEL_ENV = 'development';
 
-const fs = require('fs');
 const Webpack = require('webpack')
 const WebpackDevServer = require('webpack-dev-server')
 const ignoredFiles = require('react-dev-utils/ignoredFiles');
-const configFactory = require('./webpack.config')
+const configFactory = require('./webpack.config');
 const paths = require('./paths');
 const getHttpsConfig = require('./getHttpsConfig');
 
@@ -45,7 +44,13 @@ const compiler = Webpack(config);
 try {
   const server = new WebpackDevServer(devServerOptions, compiler);
 
-  server.startCallback(() => {
+  server.startCallback(err => {
+    if (err) {
+      console.error(err);
+      process.exit(1);
+      return;
+    }
+
     console.log(`Listening at http://${HOST}:${PORT}${publicPath}`);
   });
 
