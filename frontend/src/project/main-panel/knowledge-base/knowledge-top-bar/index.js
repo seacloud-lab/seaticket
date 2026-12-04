@@ -1,16 +1,52 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Button } from 'reactstrap';
-import { Icon, IconButton, SecondaryBtn } from '@/components';
+import { Icon, IconButton, SecondaryBtn, toaster } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
+import { evalExportAPI } from '@/project/api';
 import { RefreshBtn } from '@/project/components';
+import { Utils } from '@/utils/utils';
 import TopBar from '../../top-bar';
 import { KNOWLEDGE_PAGE_SLUG_ID } from '../constants';
 import { useKnowledgePage } from '../hooks/knowledge-page';
 
 import './index.css';
 
+const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
+
 const KnowledgeTopBar = ({ title, permission }) => {
   const { pageSlugId, isKBRecordPreview, toggleKBRecordPreview, togglePageSlugId, onRefresh } = useKnowledgePage();
+  const [isExportingEval, setIsExportingEval] = useState(false);
+  const { projectUuid, isOrgStaff } = window.app?.pageOptions || {};
+
+  const onExportKnowledgeToEval = useCallback((singleRecordId = null) => {
+    if (isExportingEval || !projectUuid) return;
+    const defaultCorpus = window.localStorage.getItem(EVAL_CORPUS_STORAGE_KEY) || 'seafile_v1';
+    const corpusId = window.prompt('Target Corpus ID (under corpora/):', defaultCorpus);
+    if (!corpusId || !corpusId.trim()) return;
+    const cleanCorpus = corpusId.trim();
+    window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
+
+    const payload = { corpusId: cleanCorpus, sourceType: 'knowledge_base' };
+    if (singleRecordId !== null) {
+      payload.recordIds = [Number(singleRecordId)];
+    } else {
+      const limitRaw = window.prompt('Max records to export (1-200):', '20');
+      payload.limit = parseInt(limitRaw || '20', 10) || 20;
+    }
+
+    setIsExportingEval(true);
+    evalExportAPI.exportRecords(projectUuid, payload).then((res) => {
+      const data = res?.data || {};
+      const count = data.exported_records_count || 0;
+      const skipped = data.skipped_existing_count || 0;
+      const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
+      toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
+    }).catch((error) => {
+      toaster.danger(Utils.getErrorMsg(error));
+    }).finally(() => {
+      setIsExportingEval(false);
+    });
+  }, [isExportingEval, projectUuid]);
 
   const renderLeftChildren = useCallback(() => {
     if (pageSlugId === KNOWLEDGE_PAGE_SLUG_ID.ALL) {
@@ -65,10 +101,23 @@ const KnowledgeTopBar = ({ title, permission }) => {
   const renderRightChildren = useCallback(() => {
     if (pageSlugId === KNOWLEDGE_PAGE_SLUG_ID.ALL) {
       return (
-        <Button color="primary" size="xs" onClick={() => togglePageSlugId(KNOWLEDGE_PAGE_SLUG_ID.NEW)}>
-          <Icon symbol="knowledge-base" aria-hidden="true" />
-          {gettext('New record')}
-        </Button>
+        <>
+          {isOrgStaff && (
+            <Button
+              color="secondary"
+              size="xs"
+              className="mr-2"
+              disabled={isExportingEval}
+              onClick={() => onExportKnowledgeToEval(null)}
+            >
+              {isExportingEval ? 'Exporting...' : 'Export to Eval'}
+            </Button>
+          )}
+          <Button color="primary" size="xs" onClick={() => togglePageSlugId(KNOWLEDGE_PAGE_SLUG_ID.NEW)}>
+            <Icon symbol="knowledge-base" aria-hidden="true" />
+            {gettext('New record')}
+          </Button>
+        </>
       );
     }
 
@@ -76,19 +125,33 @@ const KnowledgeTopBar = ({ title, permission }) => {
       return null;
     }
 
-    if (permission !== PERMISSION_TYPES.READ_WRITE) return null;
-
-    if (!isKBRecordPreview) return null;
+    const showEdit = permission === PERMISSION_TYPES.READ_WRITE && isKBRecordPreview;
+    if (!showEdit && !isOrgStaff) return null;
 
     return (
-      <SecondaryBtn
-        icon="revise"
-        isSmall={true}
-        text={gettext('Edit')}
-        onClick={() => toggleKBRecordPreview(false)}
-      />
+      <>
+        {isOrgStaff && (
+          <Button
+            color="secondary"
+            size="xs"
+            className={showEdit ? 'mr-2' : ''}
+            disabled={isExportingEval}
+            onClick={() => onExportKnowledgeToEval(pageSlugId)}
+          >
+            {isExportingEval ? 'Exporting...' : 'Export to Eval'}
+          </Button>
+        )}
+        {showEdit && (
+          <SecondaryBtn
+            icon="revise"
+            isSmall={true}
+            text={gettext('Edit')}
+            onClick={() => toggleKBRecordPreview(false)}
+          />
+        )}
+      </>
     );
-  }, [pageSlugId, togglePageSlugId, permission, isKBRecordPreview, toggleKBRecordPreview]);
+  }, [pageSlugId, togglePageSlugId, permission, isKBRecordPreview, toggleKBRecordPreview, isOrgStaff, isExportingEval, onExportKnowledgeToEval]);
 
   return (
     <TopBar>

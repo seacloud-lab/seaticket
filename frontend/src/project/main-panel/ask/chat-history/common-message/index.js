@@ -13,7 +13,7 @@ import ThoughtProcess from '../thought-process';
 import './index.css';
 
 const CommonMessage = ({
-  chatId, message, settings, projectUuid, projectName, workspaceID, isApplied,
+  chatId, dbMessageId, serverMessageId, sessionId, message, settings, projectUuid, projectName, workspaceID, isApplied,
   showOperations, usePublicSourceLinks = false,
 }) => {
   const markdownMessageRef = useRef(null);
@@ -49,7 +49,16 @@ const CommonMessage = ({
           openDocument={openDocument}
           usePublicSourceLinks={usePublicSourceLinks}
         />
-        {showOperations && (<MessageOperations getAIReply={getAIReply} />)}
+        {showOperations && (
+          <MessageOperations
+            getAIReply={getAIReply}
+            projectUuid={projectUuid}
+            sessionId={sessionId}
+            messageId={serverMessageId}
+            dbMessageId={dbMessageId}
+            usePublicSourceLinks={usePublicSourceLinks}
+          />
+        )}
       </div>
       {isApplied && (
         <IconTextBtn

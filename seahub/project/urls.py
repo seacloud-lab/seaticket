@@ -31,6 +31,7 @@ from .agent import (
     AgentRunRegenerateView, AgentRunMaterializeView,
     AgentActionAutoExecuteView, GithubIssueTypesView,
 )
+from .eval_exporter import EvalExportChatView, EvalExportRecordsView
 
 
 urlpatterns = [
@@ -158,6 +159,10 @@ urlpatterns = [
 
     # internal agent auto-action (for seaqa-ai to call)
     re_path(r'^api/v1/internal/agent/auto-action/execute/$', AgentActionAutoExecuteView.as_view(), name='api-v1-internal-agent-auto-action-execute'),
+
+    # evaluation corpus/dataset export (Org Admin only)
+    re_path(r'^api/v1/project/(?P<project_uuid>[-0-9a-f]{36})/eval/export-chat/$', EvalExportChatView.as_view(), name='api-v1-project-eval-export-chat'),
+    re_path(r'^api/v1/project/(?P<project_uuid>[-0-9a-f]{36})/eval/export-records/$', EvalExportRecordsView.as_view(), name='api-v1-project-eval-export-records'),
 ]
 
 # files, must at last

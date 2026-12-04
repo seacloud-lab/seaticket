@@ -39,6 +39,8 @@ export const initMessages = (messages) => {
     };
     return new ChatMessage({
       _id: item.id,
+      dbId: item.id,
+      messageId: item.message_id || '',
       message: newChatData,
       type: CHAT_MESSAGE_TYPE.GROUP
     });
