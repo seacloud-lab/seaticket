@@ -1,7 +1,7 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { getPreviewContent } from '@seafile/seafile-editor';
 import dayjs from 'dayjs';
-import { CONNECTION_TYPES, CONNECTION_TYPE } from '@/project/main-panel/connections/constants';
+import { CONNECTION_TYPES } from '@/project/main-panel/connections/constants';
 import { getResourceIconURL } from '@/project/utils';
 import { formatWithTimezone } from '@/sea-metadata/utils/column';
 
@@ -11,32 +11,20 @@ const ProjectSearchResultListItem = ({
   type, id, title, subtitle, content = '', bumped_at = '', searchValue, expandItem
 }) => {
   const connectionOption = CONNECTION_TYPES.find(c => c.type === type);
-  const detailContentRef = useRef(null);
-
-  if (detailContentRef.current === null) {
-    // DISCOURSE_FORUM content format is HTML, other types formats are Markdown
-    if (type === CONNECTION_TYPE.DISCOURSE_FORUM) {
-      detailContentRef.current = content;
-    } else {
-      try {
-        const isMarkdown = true;
-        const previewTextNeedSlice = false;
-        const result = getPreviewContent(content, isMarkdown, previewTextNeedSlice);
-        if (!result || !result.previewText) {
-          detailContentRef.current = content;
-        } else {
-          const { previewText } = result;
-          if (!searchValue) {
-            detailContentRef.current = previewText;
-          } else {
-            detailContentRef.current = previewText.replace(new RegExp(searchValue, 'ig'), (match) => `<span class="font-weight-bold">${match}</span>`);
-          }
-        }
-      } catch (error) {
-        detailContentRef.current = content || '';
-      }
+  const detailContent = useMemo(() => {
+    if (!content) return '';
+    let text = content;
+    try {
+      text = getPreviewContent(content, true, false)?.previewText || content;
+    } catch {
+      // Search fragments may start or end in the middle of a Markdown element.
     }
-  }
+    if (!searchValue) return text;
+    const query = searchValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return text.split(new RegExp(`(${query})`, 'ig')).map((part, index) => (
+      index % 2 === 0 ? part : <span className="font-weight-bold" key={index}>{part}</span>
+    ));
+  }, [content, searchValue]);
 
   const handleItemClick = useCallback((event) => {
     event.stopPropagation();
@@ -71,7 +59,7 @@ const ProjectSearchResultListItem = ({
           </div>
         }
         {content &&
-          <div className="seaqa-project-search-result-list-item-detail" dangerouslySetInnerHTML={{ __html: detailContentRef.current }}></div>
+          <div className="seaqa-project-search-result-list-item-detail">{detailContent}</div>
         }
       </div>
     </div>

@@ -1694,6 +1694,30 @@ class TestConnectionViewRecordParticipants:
 
 class TestProjectConnectionRecordView:
 
+    def test_get_discourse_record_returns_stored_markdown_as_content(
+            self, factory, project_creator, real_project, connection_factory):
+        project = real_project
+        connection = connection_factory(connection_type='discourse_forum')
+        replies = [
+            {'post_number': 1, 'content': '**Opening post**'},
+            {'post_number': 2, 'content': '![Screenshot](https://forum.example.test/uploads/image.png)'},
+        ]
+        seadb_api = Mock()
+        seadb_api.query_rows.side_effect = [
+            {'results': [{'topic_id': 42}], 'metadata': []},
+            {'results': replies},
+        ]
+        request = factory.get(f'/api/v1/project/{project.uuid}/connections/{connection.id}/records/1/')
+        request.user = project_creator
+
+        with patch('seahub.project.connections.SeaDBAPI', return_value=seadb_api):
+            response = ProjectConnectionRecordView.as_view()(
+                request, project_uuid=project.uuid, connection_id=str(connection.id), record_id='1')
+
+        assert response.status_code == 200
+        assert response.data['record']['replies'] == replies
+        assert seadb_api.query_rows.call_count == 2
+
     def test_email_address_display_decodes_names_and_quotes_special_characters(self):
         addresses = ', '.join([
             '=?utf-8?b?0JjQstCw0L0g0KLQtdGB0YLQvtCy?= <sender@example.invalid>',
