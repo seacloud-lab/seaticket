@@ -13,7 +13,7 @@ i18n
     fallbackLng: 'en',
     ns: ['seafile-editor'],
     defaultNS: 'seafile-editor',
-    whitelist: ['en', 'fr', 'de', 'zh-CN'],
+    supportedLngs: ['en', 'fr', 'de', 'zh-CN'],
     backend: {
       loadPath: mediaUrl + 'locales/{{ ns }}/{{ lng }}.json',
     },
@@ -22,9 +22,6 @@ i18n
       escapeValue: false, // not needed for react!!
     },
     load: 'currentOnly',
-    react: {
-      wait: true,
-    }
   });
 
 export default i18n;
