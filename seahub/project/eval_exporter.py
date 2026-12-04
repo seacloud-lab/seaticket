@@ -1,0 +1,763 @@
+# -*- coding: utf-8 -*-
+"""Org-Admin evaluation data exporter that writes directly into Seafile directory."""
+import hashlib
+import json
+import logging
+import posixpath
+import re
+from urllib.parse import urlparse
+
+import requests
+from django.conf import settings
+from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from seahub.api2.authentication import TokenAuthentication
+from seahub.api2.throttling import UserRateThrottle
+from seahub.api2.utils import api_error
+from seahub.chats.models import ChatMessages, ChatMessageThoughtProcess, ChatSessions
+from seahub.organizations.permissions import IsOrgAdmin
+from seahub.project.constants import ConnectionType, ExtraSourceType
+from seahub.project.models import ProjectConnections, Projects, decrypt_config
+from seahub.project.seadb_api import SeaDBAPI
+from seahub.project.utils import check_project_permission
+from seahub.seadb_models.models import SchemaTables
+from seahub.utils import uuid_str_to_32_chars
+from seahub.utils.decorators import require_org_context
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_EVAL_EXTRA_TYPES = {
+    ExtraSourceType.KNOWLEDGE_BASE.value,
+    ExtraSourceType.TICKET.value,
+}
+SUPPORTED_EVAL_CONNECTION_TYPES = {
+    ConnectionType.SITE.value,
+    ConnectionType.GITHUB_ISSUE.value,
+    ConnectionType.DISCOURSE_FORUM.value,
+    ConnectionType.SEAFILE.value,
+    ConnectionType.EMAIL.value,
+    ConnectionType.GENERAL_TASK.value,
+}
+SUPPORTED_EVAL_SOURCE_TYPES = SUPPORTED_EVAL_EXTRA_TYPES | SUPPORTED_EVAL_CONNECTION_TYPES
+
+_SAFE_FILENAME_RE = re.compile(r'[^a-zA-Z0-9._-]+')
+_UNSAFE_DIRNAME_RE = re.compile(r'[\\/:*?"<>|\r\n\t]+')
+
+
+def _normalize_base_dir(base_dir):
+    cleaned = posixpath.normpath('/' + str(base_dir or '/eval_datasets').strip().lstrip('/'))
+    if cleaned in ('/', '.') or '..' in cleaned.split('/'):
+        raise ValueError(f'Invalid EVAL_SEAFILE_BASE_DIR: {base_dir!r}')
+    return cleaned
+
+
+def _safe_join_under_base(base_dir, *parts):
+    joined = posixpath.join(base_dir, *[str(p).strip('/') for p in parts if str(p).strip('/')])
+    normalized = posixpath.normpath(joined)
+    if normalized != base_dir and not normalized.startswith(base_dir + '/'):
+        raise ValueError(f'Path {normalized!r} escapes EVAL_SEAFILE_BASE_DIR {base_dir!r}')
+    return normalized
+
+
+def _sanitize_slug(text, max_len=120):
+    cleaned = _SAFE_FILENAME_RE.sub('_', str(text or '').strip()).strip('._-')
+    if not cleaned:
+        cleaned = 'item'
+    if len(cleaned) > max_len:
+        digest = hashlib.sha1(str(text).encode('utf-8')).hexdigest()[:8]
+        cleaned = f'{cleaned[:max_len - 9]}_{digest}'
+    return cleaned
+
+
+def _safe_identifier(value, field_name):
+    val = str(value or '').strip()
+    if not val or not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$', val):
+        raise ValueError(f'{field_name} must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{{0,63}}$')
+    return val
+
+
+class SeafileEvalWriter:
+    """Write-scoped Seafile client restricted strictly to EVAL_SEAFILE_BASE_DIR."""
+
+    def __init__(self, server_url=None, token=None, base_dir=None, timeout=60):
+        self.server = str(server_url or getattr(settings, 'EVAL_SEAFILE_SERVER_URL', '')).rstrip('/')
+        self.token = str(token or getattr(settings, 'EVAL_SEAFILE_RW_TOKEN', '')).strip()
+        self.base_dir = _normalize_base_dir(base_dir or getattr(settings, 'EVAL_SEAFILE_BASE_DIR', '/eval_datasets'))
+        self.timeout = timeout
+        if not self.server or not self.token:
+            raise ValueError('EVAL_SEAFILE_SERVER_URL and EVAL_SEAFILE_RW_TOKEN must be configured')
+        self.headers = {
+            'accept': 'application/json',
+            'authorization': f'Bearer {self.token}',
+        }
+        self._ensured_dirs = set()
+
+    def ensure_dir(self, dir_path):
+        safe_dir = _safe_join_under_base(self.base_dir, posixpath.relpath(dir_path, self.base_dir)) \
+            if dir_path.startswith(self.base_dir) else _safe_join_under_base(self.base_dir, dir_path)
+        if safe_dir in self._ensured_dirs:
+            return safe_dir
+
+        # Create intermediate directories under base_dir
+        rel = posixpath.relpath(safe_dir, self.base_dir)
+        parts = [] if rel == '.' else rel.split('/')
+        cur = self.base_dir
+        for part in parts:
+            cur = _safe_join_under_base(self.base_dir, posixpath.relpath(posixpath.join(cur, part), self.base_dir))
+            if cur in self._ensured_dirs:
+                continue
+            url = f'{self.server}/api/v2.1/via-repo-token/dir/'
+            resp = requests.post(
+                url,
+                headers=self.headers,
+                params={'p': cur},
+                data={'operation': 'mkdir'},
+                timeout=self.timeout,
+            )
+            # 201 created, 200 ok, 400/409 if already exists
+            if resp.status_code not in (200, 201, 400, 409):
+                raise RuntimeError(f'Failed to mkdir {cur} in Seafile ({resp.status_code}): {resp.text[:200]}')
+            self._ensured_dirs.add(cur)
+        self._ensured_dirs.add(safe_dir)
+        return safe_dir
+
+    def list_filenames(self, rel_dir):
+        full_dir = _safe_join_under_base(self.base_dir, rel_dir)
+        url = f'{self.server}/api/v2.1/via-repo-token/dir/'
+        resp = requests.get(
+            url,
+            headers=self.headers,
+            params={'path': full_dir, 'type': 'f', 'recursive': 0},
+            timeout=self.timeout,
+        )
+        if resp.status_code == 404 or resp.status_code >= 400:
+            return set()
+        try:
+            data = resp.json()
+        except Exception:
+            return set()
+        dirent_list = data.get('dirent_list') if isinstance(data, dict) else data
+        if not isinstance(dirent_list, list):
+            return set()
+        return {
+            str(item.get('name'))
+            for item in dirent_list
+            if isinstance(item, dict) and item.get('type') == 'file' and item.get('name')
+        }
+
+    def read_json_if_exists(self, rel_path):
+        full_path = _safe_join_under_base(self.base_dir, rel_path)
+        url = f'{self.server}/api/v2.1/via-repo-token/download-link/'
+        resp = requests.get(url, headers=self.headers, params={'path': full_path}, timeout=self.timeout)
+        if resp.status_code == 404:
+            return None
+        if resp.status_code >= 400:
+            return None
+        try:
+            download_link = resp.json()
+            if not isinstance(download_link, str) or not download_link.startswith('http'):
+                return None
+            content_resp = requests.get(download_link, timeout=self.timeout)
+            if content_resp.status_code == 200:
+                return content_resp.json()
+        except Exception:
+            return None
+        return None
+
+    def write_json(self, rel_path, payload):
+        full_path = _safe_join_under_base(self.base_dir, rel_path)
+        parent_dir = posixpath.dirname(full_path)
+        filename = posixpath.basename(full_path)
+        relative_dir = posixpath.relpath(parent_dir, self.base_dir)
+        if relative_dir == '.':
+            relative_dir = ''
+
+        link_url = f'{self.server}/api/v2.1/via-repo-token/upload-link/'
+        link_resp = requests.get(link_url, headers=self.headers, params={'path': self.base_dir}, timeout=self.timeout)
+        if link_resp.status_code >= 400:
+            raise RuntimeError(
+                f'Failed to get Seafile upload link for {self.base_dir} ({link_resp.status_code}): {link_resp.text[:200]}'
+            )
+        upload_link = link_resp.json()
+        if not isinstance(upload_link, str) or not upload_link.startswith('http'):
+            raise RuntimeError(f'Invalid Seafile upload link: {upload_link!r}')
+
+        content_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode('utf-8')
+        form_data = {'parent_dir': self.base_dir, 'replace': '1'}
+        if relative_dir:
+            form_data['relative_path'] = relative_dir
+        upload_resp = requests.post(
+            upload_link,
+            headers={'authorization': f'Bearer {self.token}'},
+            data=form_data,
+            files={'file': (filename, content_bytes, 'application/json')},
+            timeout=self.timeout,
+        )
+        if upload_resp.status_code >= 400:
+            raise RuntimeError(
+                f'Failed to upload {full_path} to Seafile ({upload_resp.status_code}): {upload_resp.text[:200]}'
+            )
+        return full_path
+
+
+def _connection_key_for(connection):
+    return f'{connection.type}_{_sanitize_slug(connection.name, max_len=48)}_{connection.id}'
+
+
+def _records_subdir_name(source_type, connection=None):
+    """Return folder name under corpora/<corpus_id>/records/: connection name for connections, source_type for extra sources."""
+    if source_type in SUPPORTED_EVAL_EXTRA_TYPES or connection is None:
+        return source_type
+    cleaned = _UNSAFE_DIRNAME_RE.sub('_', str(connection.name or '').strip()).strip('. ')
+    if not cleaned or cleaned in ('.', '..'):
+        return f'{source_type}_{connection.id}'
+    return cleaned[:120]
+
+
+def _sanitize_connection_config(conn_type, raw_config):
+    """Strip sensitive secrets before writing connection metadata to corpus_meta.json."""
+    try:
+        cfg = decrypt_config(json.loads(raw_config)) if isinstance(raw_config, str) else dict(raw_config or {})
+    except Exception:
+        cfg = {}
+    safe_keys_by_type = {
+        ConnectionType.GITHUB_ISSUE.value: ('repository',),
+        ConnectionType.SITE.value: ('url',),
+        ConnectionType.DISCOURSE_FORUM.value: ('url', 'server_url'),
+        ConnectionType.SEAFILE.value: ('server_url', 'repo_name'),
+        ConnectionType.EMAIL.value: ('email', 'sender_email', 'server_provider'),
+        ConnectionType.GENERAL_TASK.value: ('server_url', 'task_type'),
+    }
+    allowed = safe_keys_by_type.get(conn_type, ())
+    return {k: cfg[k] for k in allowed if k in cfg and cfg[k]}
+
+
+def _build_logical_doc_id(source_type, row, connection=None):
+    pk = row.get('_pk')
+    if source_type == ConnectionType.GITHUB_ISSUE.value:
+        repo_slug = ''
+        if connection:
+            safe_cfg = _sanitize_connection_config(source_type, connection.config)
+            repo_url = safe_cfg.get('repository') or ''
+            if repo_url:
+                repo_slug = urlparse(repo_url).path.strip('/')
+        issue_num = row.get('issue_number') or row.get('issue_id') or pk
+        return f'github_issue:{repo_slug}#{issue_num}' if repo_slug else f'github_issue:conn{connection.id if connection else 0}#{issue_num}'
+    if source_type == ConnectionType.SITE.value:
+        url = str(row.get('url') or '').strip()
+        if url:
+            parsed = urlparse(url)
+            key = f'{parsed.netloc}{parsed.path}'.strip('/')
+            if parsed.query:
+                key = f'{key}?{parsed.query}'
+            return f'site:{key}'
+        return f'site:pk_{pk}'
+    if source_type == ConnectionType.SEAFILE.value:
+        path = str(row.get('path') or '').strip().lstrip('/')
+        file_id = str(row.get('file_id') or '').strip()
+        return f'seafile:{path or file_id or pk}'
+    if source_type == ConnectionType.DISCOURSE_FORUM.value:
+        topic_id = row.get('topic_id') or pk
+        return f'discourse_forum:{topic_id}'
+    if source_type == ConnectionType.EMAIL.value:
+        title_hash = hashlib.sha1(f"{row.get('title', '')}:{pk}".encode('utf-8')).hexdigest()[:10]
+        return f'email:thread_{pk}_{title_hash}'
+    if source_type == ConnectionType.GENERAL_TASK.value:
+        task_id = str(row.get('source_task_id') or '').strip()
+        return f'general_task:{task_id or pk}'
+    if source_type == ExtraSourceType.KNOWLEDGE_BASE.value:
+        slug = _sanitize_slug(row.get('title') or f'kb_{pk}', max_len=60)
+        return f'knowledge_base:{slug}_{pk}'
+    if source_type == ExtraSourceType.TICKET.value:
+        return f'ticket:{pk}'
+    return f'{source_type}:{pk}'
+
+
+def _table_and_subtable(source_type, connection_id):
+    if source_type == ConnectionType.SITE.value:
+        return SchemaTables.WEB_CRAWL.table_name(connection_id), None, None, None
+    if source_type == ConnectionType.SEAFILE.value:
+        return SchemaTables.SEAFILE.table_name(connection_id), None, None, None
+    if source_type == ConnectionType.GITHUB_ISSUE.value:
+        return (
+            SchemaTables.GITHUB_ISSUES.table_name(connection_id),
+            SchemaTables.GITHUB_ISSUE_COMMENTS.table_name(connection_id),
+            'comments',
+            ('issue_id', 'issue_id'),
+        )
+    if source_type == ConnectionType.DISCOURSE_FORUM.value:
+        return (
+            SchemaTables.DISCOURSE_TOPICS.table_name(connection_id),
+            SchemaTables.DISCOURSE_REPLIES.table_name(connection_id),
+            'replies',
+            ('topic_id', 'topic_id'),
+        )
+    if source_type == ConnectionType.EMAIL.value:
+        return (
+            SchemaTables.THREAD.table_name(connection_id),
+            SchemaTables.EMAIL.table_name(connection_id),
+            'messages',
+            ('_pk', 'thread_id'),
+        )
+    if source_type == ConnectionType.GENERAL_TASK.value:
+        return SchemaTables.GENERAL_TASK.table_name(connection_id), None, None, None
+    if source_type == ExtraSourceType.KNOWLEDGE_BASE.value:
+        return SchemaTables.KNOWLEDGE_BASE.table_name(), None, None, None
+    if source_type == ExtraSourceType.TICKET.value:
+        return (
+            SchemaTables.TICKETS.table_name(),
+            SchemaTables.TICKET_COMMENTS.table_name(),
+            'comments',
+            ('_pk', 'ticket_id'),
+        )
+    raise ValueError(f'Unsupported source_type: {source_type}')
+
+
+def _strip_internal_seadb_fields(row):
+    cleaned = {}
+    for k, v in (row or {}).items():
+        if k in ('_pk', '_id', 'ai_summary', 'ai_summary_vector', 'ai_processed_time'):
+            continue
+        cleaned[k] = v
+    return cleaned
+
+
+_TITLE_FILENAME_SOURCE_TYPES = {
+    ExtraSourceType.TICKET.value,
+    ExtraSourceType.KNOWLEDGE_BASE.value,
+    ConnectionType.DISCOURSE_FORUM.value,
+    ConnectionType.EMAIL.value,
+    ConnectionType.GENERAL_TASK.value,
+}
+
+
+def _record_filename(logical_doc_id, source_type=None, title=None, pk=None):
+    st = source_type or logical_doc_id.split(':', 1)[0]
+    if st in _TITLE_FILENAME_SOURCE_TYPES:
+        clean_title = _UNSAFE_DIRNAME_RE.sub('_', str(title or '').strip()).strip('. ')
+        biz_key = logical_doc_id.split(':', 1)[1]
+        if st == ConnectionType.DISCOURSE_FORUM.value:
+            suffix = _sanitize_slug(biz_key, max_len=32)
+        elif st == ConnectionType.GENERAL_TASK.value:
+            suffix = _sanitize_slug(biz_key, max_len=32)
+        else:
+            suffix = str(pk) if pk is not None else biz_key.rsplit('_', 1)[-1]
+        if clean_title and clean_title not in ('.', '..'):
+            return f'{clean_title[:80]}_{suffix}.json'
+    slug = _sanitize_slug(logical_doc_id.split(':', 1)[1])
+    return f'{slug}.json'
+
+
+def _fetch_seadb_records(
+    seadb_api,
+    project_uuid,
+    source_type,
+    connection,
+    record_ids=None,
+    limit=20,
+    skip_filenames=None,
+):
+    conn_id = None if source_type in SUPPORTED_EVAL_EXTRA_TYPES else connection.id
+    table_name, sub_table, sub_key, fk_pair = _table_and_subtable(source_type, conn_id)
+    skip_set = set(skip_filenames or ())
+
+    selected_rows = []
+    skipped_doc_ids = []
+
+    if record_ids:
+        int_ids = [int(i) for i in record_ids]
+        id_csv = ', '.join(str(i) for i in int_ids)
+        sql = f"SELECT * FROM `{table_name}` WHERE `_pk` IN ({id_csv}) AND (`deleted` = false OR `deleted` IS NULL)"
+        rows = (seadb_api.query_rows(project_uuid, sql, convert_keys=True) or {}).get('results') or []
+        for row in rows:
+            doc_id = _build_logical_doc_id(source_type, row, connection=connection)
+            fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=row.get('_pk'))
+            if fname in skip_set:
+                skipped_doc_ids.append(doc_id)
+            else:
+                selected_rows.append((doc_id, fname, row))
+    else:
+        target_count = max(1, min(int(limit or 20), 200))
+        page_size = 100
+        max_scan = 2000
+        offset = 0
+        while len(selected_rows) < target_count and offset < max_scan:
+            sql = (
+                f"SELECT * FROM `{table_name}` "
+                f"WHERE (`deleted` = false OR `deleted` IS NULL) "
+                f"ORDER BY `_pk` DESC LIMIT {offset}, {page_size}"
+            )
+            page_rows = (seadb_api.query_rows(project_uuid, sql, convert_keys=True) or {}).get('results') or []
+            if not page_rows:
+                break
+            for row in page_rows:
+                doc_id = _build_logical_doc_id(source_type, row, connection=connection)
+                fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=row.get('_pk'))
+                if fname in skip_set:
+                    skipped_doc_ids.append(doc_id)
+                    continue
+                selected_rows.append((doc_id, fname, row))
+                if len(selected_rows) >= target_count:
+                    break
+            if len(page_rows) < page_size:
+                break
+            offset += page_size
+
+    exported = []
+    for logical_doc_id, filename, row in selected_rows:
+        sub_records = {}
+        if sub_table and fk_pair:
+            parent_col, child_col = fk_pair
+            parent_val = row.get(parent_col)
+            if parent_val is not None:
+                if isinstance(parent_val, str):
+                    escaped = parent_val.replace("'", "''")
+                    sub_sql = f"SELECT * FROM `{sub_table}` WHERE `{child_col}` = '{escaped}' LIMIT 0, 200"
+                else:
+                    sub_sql = f"SELECT * FROM `{sub_table}` WHERE `{child_col}` = {int(parent_val)} LIMIT 0, 200"
+                sub_rows = (seadb_api.query_rows(project_uuid, sub_sql, convert_keys=True) or {}).get('results') or []
+                sub_records[sub_key] = [
+                    {k: v for k, v in sr.items() if k not in ('_pk', '_id')}
+                    for sr in sub_rows
+                ]
+
+        record_payload = {
+            'logical_doc_id': logical_doc_id,
+            'source_type': source_type,
+            'connection_key': None if conn_id is None else _connection_key_for(connection),
+            'fields': _strip_internal_seadb_fields(row),
+            'sub_records': sub_records,
+        }
+        if isinstance(row.get('ai_summary'), str) and row.get('ai_summary').strip():
+            record_payload['ai_summary'] = row['ai_summary']
+        if isinstance(row.get('ai_summary_vector'), list) and row.get('ai_summary_vector'):
+            record_payload['ai_summary_vector'] = row['ai_summary_vector']
+
+        exported.append((filename, record_payload))
+    return exported, skipped_doc_ids
+
+
+def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used):
+    rel_meta_path = f'corpora/{corpus_id}/corpus_meta.json'
+    meta = writer.read_json_if_exists(rel_meta_path)
+    if not isinstance(meta, dict):
+        try:
+            proj_settings = json.loads(project.settings) if project.settings else {}
+        except Exception:
+            proj_settings = {}
+        tags_rows = []
+        try:
+            tag_table = SchemaTables.TAG.table_name()
+            tags_rows = (
+                seadb_api.query_rows(project.uuid, f"SELECT `name`, `color`, `text_color`, `description` FROM `{tag_table}` LIMIT 0, 500", convert_keys=True) or {}
+            ).get('results') or []
+        except Exception:
+            tags_rows = []
+        meta = {
+            'corpus_id': corpus_id,
+            'description': f'Exported from project {project.project_name}',
+            'project_settings': {
+                'lang': proj_settings.get('lang', 'zh-cn'),
+                'prompt': proj_settings.get('prompt', ''),
+            },
+            'tags': tags_rows,
+            'connections': [],
+        }
+
+    existing_keys = {c.get('connection_key') for c in meta.get('connections') or [] if isinstance(c, dict)}
+    for conn in connections_used:
+        key = _connection_key_for(conn)
+        if key in existing_keys:
+            continue
+        meta.setdefault('connections', []).append({
+            'connection_key': key,
+            'type': conn.type,
+            'name': conn.name,
+            'config': _sanitize_connection_config(conn.type, conn.config),
+        })
+        existing_keys.add(key)
+
+    writer.write_json(rel_meta_path, meta)
+    return rel_meta_path
+
+
+def _extract_record_identities_from_chat(sources, thought_process):
+    """Collect unique (source_type, connection_id, record_id) tuples touched during a chat reply."""
+    identities = []
+    seen = set()
+
+    def _add(source_type, connection_id, record_id):
+        if source_type not in SUPPORTED_EVAL_SOURCE_TYPES:
+            return
+        if record_id is None:
+            return
+        try:
+            rec_id = int(record_id)
+        except (TypeError, ValueError):
+            return
+        if source_type in SUPPORTED_EVAL_EXTRA_TYPES:
+            conn_id = None
+        else:
+            try:
+                conn_id = int(connection_id)
+            except (TypeError, ValueError):
+                return
+        key = (source_type, conn_id, rec_id)
+        if key not in seen:
+            seen.add(key)
+            identities.append(key)
+
+    for src in (sources or []):
+        if isinstance(src, dict):
+            _add(src.get('type') or src.get('source_type'), src.get('connection_id'), src.get('_id') or src.get('record_id'))
+
+    if isinstance(thought_process, dict):
+        for action in thought_process.get('actions') or []:
+            if not isinstance(action, dict):
+                continue
+            raw_result = action.get('result') or ''
+            for line in str(raw_result).splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    parsed = json.loads(line)
+                except Exception:
+                    continue
+                items = parsed if isinstance(parsed, list) else [parsed]
+                for item in items:
+                    if isinstance(item, dict):
+                        _add(
+                            item.get('type') or item.get('source_type'),
+                            item.get('connection_id'),
+                            item.get('record_id') or item.get('_id'),
+                        )
+    return identities
+
+
+class EvalExportChatView(APIView):
+    """Org Admin endpoint: export a chat turn + its referenced SeaDB records to Seafile /eval_datasets."""
+
+    authentication_classes = (TokenAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated, IsOrgAdmin)
+    throttle_classes = (UserRateThrottle,)
+
+    @require_org_context
+    def post(self, request, project_uuid):
+        project = Projects.objects.get_project_by_uuid(project_uuid)
+        if not project:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
+        if not check_project_permission(request.user.username, project.workspace.owner):
+            return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
+
+        session_uuid = str(request.data.get('session_uuid') or '').strip()
+        message_id = str(request.data.get('message_id') or '').strip()
+        db_message_id = request.data.get('db_message_id')
+        ai_reply_hint = str(request.data.get('ai_reply') or '').strip()
+        search_scope = str(request.data.get('search_scope') or 'all').strip().lower()
+        if not session_uuid:
+            return api_error(status.HTTP_400_BAD_REQUEST, 'session_uuid is required.')
+        if search_scope not in ('all', 'documents', 'issues', 'tasks'):
+            return api_error(status.HTTP_400_BAD_REQUEST, 'search_scope invalid.')
+
+        try:
+            corpus_id = _safe_identifier(request.data.get('corpus_id'), 'corpus_id')
+            dataset_id = _safe_identifier(request.data.get('dataset_id'), 'dataset_id')
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        session = ChatSessions.objects.get_session_by_uuid(session_uuid)
+        if not session or uuid_str_to_32_chars(str(session.project_uuid)) != uuid_str_to_32_chars(str(project_uuid)):
+            return api_error(status.HTTP_404_NOT_FOUND, 'Chat session not found.')
+
+        messages = list(ChatMessages.objects.get_messages_by_session(session_uuid))
+        if not messages:
+            return api_error(status.HTTP_400_BAD_REQUEST, 'Chat session has no messages.')
+
+        assistant_msgs = [msg for msg in messages if msg.role == 'assistant']
+        assistant_msg = None
+        if db_message_id is not None and str(db_message_id).strip().isdigit():
+            target_pk = int(db_message_id)
+            assistant_msg = next((m for m in assistant_msgs if m.id == target_pk), None)
+        if not assistant_msg and message_id:
+            assistant_msg = next(
+                (m for m in assistant_msgs if m.message_id == message_id or str(m.id) == message_id),
+                None,
+            )
+        if not assistant_msg and ai_reply_hint:
+            assistant_msg = next(
+                (m for m in reversed(assistant_msgs) if str(m.content or '').strip() == ai_reply_hint),
+                None,
+            )
+        if not assistant_msg and assistant_msgs:
+            assistant_msg = assistant_msgs[-1]
+        if not assistant_msg:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Assistant message not found.')
+
+        user_query = ''
+        for msg in messages:
+            if msg.message_id == assistant_msg.message_id and msg.role == 'user':
+                user_query = str(msg.content or '').strip()
+                break
+        if not user_query:
+            idx = messages.index(assistant_msg)
+            for prev in reversed(messages[:idx]):
+                if prev.role == 'user' and prev.content:
+                    user_query = str(prev.content).strip()
+                    break
+        if not user_query:
+            return api_error(status.HTTP_400_BAD_REQUEST, 'Cannot locate user query for this message.')
+
+        msg_dict = assistant_msg.to_dict()
+        thought_process = ChatMessageThoughtProcess.objects.get_thought_process_from_session_uuid_and_message_id(
+            session_uuid, assistant_msg.message_id
+        )
+        identities = _extract_record_identities_from_chat(msg_dict.get('sources'), thought_process)
+
+        try:
+            writer = SeafileEvalWriter()
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        seadb_api = SeaDBAPI()
+        grouped = {}
+        for source_type, conn_id, rec_id in identities:
+            grouped.setdefault((source_type, conn_id), []).append(rec_id)
+
+        overwrite = bool(request.data.get('overwrite', False))
+        connections_used = []
+        expected_doc_ids = []
+        uploaded_record_paths = []
+        skipped_doc_ids = []
+        existing_cache = {}
+        for (source_type, conn_id), rec_ids in grouped.items():
+            conn = None
+            if conn_id is not None:
+                conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, conn_id)
+                if not conn:
+                    continue
+                connections_used.append(conn)
+            subdir = _records_subdir_name(source_type, conn)
+            if not overwrite and subdir not in existing_cache:
+                existing_cache[subdir] = writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
+            skip_set = set() if overwrite else existing_cache[subdir]
+            records, skipped = _fetch_seadb_records(
+                seadb_api, project.uuid, source_type, conn, record_ids=rec_ids, skip_filenames=skip_set
+            )
+            skipped_doc_ids.extend(skipped)
+            expected_doc_ids.extend(skipped)
+            for filename, rec in records:
+                rel_path = f"corpora/{corpus_id}/records/{subdir}/{filename}"
+                uploaded_path = writer.write_json(rel_path, rec)
+                uploaded_record_paths.append(uploaded_path)
+                expected_doc_ids.append(rec['logical_doc_id'])
+                if not overwrite:
+                    existing_cache[subdir].add(filename)
+
+        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
+
+        dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
+        if not writer.read_json_if_exists(dataset_meta_rel):
+            writer.write_json(dataset_meta_rel, {
+                'dataset_id': dataset_id,
+                'corpus_id': corpus_id,
+                'description': f'Retrieval evaluation cases exported from {project.project_name}',
+            })
+
+        case_id = f"ret_{session_uuid[:8]}_{assistant_msg.message_id}"
+        case_payload = {
+            'case_id': case_id,
+            'corpus_id': corpus_id,
+            'enabled': False,
+            'search_scope': search_scope,
+            'query': user_query,
+            'expected_doc_ids': expected_doc_ids,
+            'match_mode': 'any',
+            'notes': f'Exported from chat session {session_uuid} message {assistant_msg.message_id}. Review expected_doc_ids then set enabled=true.',
+        }
+        case_path = writer.write_json(f'datasets/{dataset_id}/{case_id}.json', case_payload)
+
+        return Response({
+            'success': True,
+            'case_id': case_id,
+            'case_path': case_path,
+            'exported_records_count': len(uploaded_record_paths),
+            'skipped_existing_count': len(skipped_doc_ids),
+            'exported_doc_ids': expected_doc_ids,
+        }, status=status.HTTP_200_OK)
+
+
+class EvalExportRecordsView(APIView):
+    """Org Admin endpoint: batch-export connection or extra-source records to Seafile /eval_datasets/corpora."""
+
+    authentication_classes = (TokenAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated, IsOrgAdmin)
+    throttle_classes = (UserRateThrottle,)
+
+    @require_org_context
+    def post(self, request, project_uuid):
+        project = Projects.objects.get_project_by_uuid(project_uuid)
+        if not project:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
+        if not check_project_permission(request.user.username, project.workspace.owner):
+            return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
+
+        try:
+            corpus_id = _safe_identifier(request.data.get('corpus_id'), 'corpus_id')
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        source_type = str(request.data.get('source_type') or '').strip()
+        connection_id = request.data.get('connection_id')
+        record_ids = request.data.get('record_ids')
+        limit = request.data.get('limit', 20)
+
+        conn = None
+        if connection_id is not None and connection_id != '':
+            conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, int(connection_id))
+            if not conn:
+                return api_error(status.HTTP_404_NOT_FOUND, 'Connection not found.')
+            source_type = conn.type
+
+        if source_type not in SUPPORTED_EVAL_SOURCE_TYPES:
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                f'Unsupported source_type: {source_type}. Supported: {sorted(SUPPORTED_EVAL_SOURCE_TYPES)}',
+            )
+        if source_type in SUPPORTED_EVAL_CONNECTION_TYPES and conn is None:
+            return api_error(status.HTTP_400_BAD_REQUEST, 'connection_id is required for this source_type.')
+
+        try:
+            writer = SeafileEvalWriter()
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        overwrite = bool(request.data.get('overwrite', False))
+        subdir = _records_subdir_name(source_type, conn)
+        skip_set = set() if overwrite else writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
+
+        seadb_api = SeaDBAPI()
+        records, skipped_doc_ids = _fetch_seadb_records(
+            seadb_api, project.uuid, source_type, conn, record_ids=record_ids, limit=limit, skip_filenames=skip_set
+        )
+        uploaded_paths = []
+        doc_ids = []
+        for filename, rec in records:
+            rel_path = f"corpora/{corpus_id}/records/{subdir}/{filename}"
+            uploaded_paths.append(writer.write_json(rel_path, rec))
+            doc_ids.append(rec['logical_doc_id'])
+
+        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, [conn] if conn else [])
+
+        return Response({
+            'success': True,
+            'corpus_id': corpus_id,
+            'source_type': source_type,
+            'exported_records_count': len(uploaded_paths),
+            'skipped_existing_count': len(skipped_doc_ids),
+            'exported_doc_ids': doc_ids,
+        }, status=status.HTTP_200_OK)

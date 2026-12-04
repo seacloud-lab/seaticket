@@ -9,7 +9,7 @@ import { EVENT_BUS_TYPE as SEA_METADATA_EVENT_BUS_TYPE } from '@/sea-metadata/co
 import dayjs from '@/utils/dayjs';
 import eventBus from '@/utils/event-bus';
 import { Utils } from '@/utils/utils';
-import { connectionsAPI } from '../../../../api';
+import { connectionsAPI, evalExportAPI } from '../../../../api';
 import { BAR_TYPE } from '../../../../constants';
 import BasicTopBar from '../../../top-bar';
 import { CONNECTION_PAGE_SLUG_ID, CONNECTION_SYNC_STATUS } from '../../constants';
@@ -18,7 +18,9 @@ import { initConnectionStatus, isConnectionRecordsView } from '../../utils';
 
 import './index.css';
 
-const { projectUuid, isProjectAdmin } = window.app.pageOptions;
+const { projectUuid, isProjectAdmin, isOrgStaff } = window.app.pageOptions;
+
+const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
 
 const TopBar = ({ title, modifyLocalBar }) => {
   const controller = useMetadataController();
@@ -26,6 +28,39 @@ const TopBar = ({ title, modifyLocalBar }) => {
   const { modifyLocalConnectionsSyncStatus, connections } = useConnections();
   const timer = useRef(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [exportingConnIds, setExportingConnIds] = useState({});
+
+  const onExportConnectionToEval = useCallback((connectionID) => {
+    if (exportingConnIds[connectionID]) return;
+    const defaultCorpus = window.localStorage.getItem(EVAL_CORPUS_STORAGE_KEY) || 'seafile_v1';
+    const corpusId = window.prompt('Target Corpus ID (under corpora/):', defaultCorpus);
+    if (!corpusId || !corpusId.trim()) return;
+    const limitRaw = window.prompt('Max records to export (1-200):', '20');
+    const limit = parseInt(limitRaw || '20', 10) || 20;
+    const cleanCorpus = corpusId.trim();
+    window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
+
+    setExportingConnIds((prev) => ({ ...prev, [connectionID]: true }));
+    evalExportAPI.exportRecords(projectUuid, {
+      corpusId: cleanCorpus,
+      connectionId: connectionID,
+      limit,
+    }).then((res) => {
+      const data = res?.data || {};
+      const count = data.exported_records_count || 0;
+      const skipped = data.skipped_existing_count || 0;
+      const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
+      toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
+    }).catch((error) => {
+      toaster.danger(Utils.getErrorMsg(error));
+    }).finally(() => {
+      setExportingConnIds((prev) => {
+        const next = { ...prev };
+        delete next[connectionID];
+        return next;
+      });
+    });
+  }, [exportingConnIds]);
 
   const connectionName = useMemo(() => {
     const connection = connections.find(c => c.id === pageSlugId);
@@ -147,8 +182,20 @@ const TopBar = ({ title, modifyLocalBar }) => {
       );
     }
     if (isConnectionRecordsView(pageSlugId) && childrenPageSlugId) return null;
+    const isCurrentExporting = Boolean(exportingConnIds[pageSlugId]);
     return (
       <>
+        {isOrgStaff && (
+          <Button
+            color="secondary"
+            size="xs"
+            className="mr-2"
+            disabled={isCurrentExporting}
+            onClick={() => onExportConnectionToEval(pageSlugId)}
+          >
+            {isCurrentExporting ? 'Exporting...' : 'Export to Eval'}
+          </Button>
+        )}
         {isSyncing ?
           <Button className='seaqa-project-syncing-connections-btn' disabled={true} color="primary">
             <CenteredLoading className='mr-2' />
@@ -157,7 +204,7 @@ const TopBar = ({ title, modifyLocalBar }) => {
           : <AddButton onClick={() => onManualSync(pageSlugId)} text={gettext('Sync now')} icon="sync" />}
       </>
     );
-  }, [pageSlugId, childrenPageSlugId, isSyncing, handleNewConnection, onManualSync]);
+  }, [pageSlugId, childrenPageSlugId, isSyncing, exportingConnIds, handleNewConnection, onManualSync, onExportConnectionToEval]);
 
   useEffect(() => {
     return () => {
