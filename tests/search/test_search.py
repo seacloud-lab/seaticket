@@ -1,6 +1,12 @@
 from unittest.mock import Mock, patch
 
 from seahub.project.search import SearchTicketsAndDocumentsView
+from seahub.project.constants import ConnectionType
+from seahub.seadb_models.utils import (
+    list_documents_by_search,
+    list_tickets_by_link_search,
+    list_tickets_by_search,
+)
 
 
 class TestSearchTickectsAndDocumentsView:
@@ -90,3 +96,64 @@ class TestSearchTickectsAndDocumentsView:
             resp = SearchTicketsAndDocumentsView.as_view()(request, project_uuid=project.uuid)
 
         assert resp.status_code == 500
+
+
+def test_ticket_link_search_binds_search_text_as_parameter():
+    seadb_api = Mock()
+    search_text = '" OR 1=1 --'
+    seadb_api.get_base_metadata.return_value = {
+        'tables': [{
+            'name': 'tickets',
+            'columns': [{'name': '_pk'}, {'name': 'title'}],
+        }],
+    }
+    seadb_api.query_rows.return_value = {'results': []}
+
+    list_tickets_by_link_search(seadb_api, 'project-uuid', search_text, 0, 50)
+
+    sql = seadb_api.query_rows.call_args.args[1]
+    assert '`title` ILIKE ?' in sql
+    assert search_text not in sql
+    assert seadb_api.query_rows.call_args.kwargs['params'] == [f'%{search_text}%']
+
+
+def test_ticket_search_binds_search_text_as_parameter():
+    seadb_api = Mock()
+    search_text = '" OR 1=1 --'
+    seadb_api.get_base_metadata.return_value = {
+        'tables': [{'name': 'tickets', 'columns': []}],
+    }
+    seadb_api.query_rows.return_value = {'results': []}
+
+    list_tickets_by_search(seadb_api, 'project-uuid', search_text, 0, 50)
+
+    sql = seadb_api.query_rows.call_args.args[1]
+    assert '`title` ILIKE ?' in sql
+    assert search_text not in sql
+    assert seadb_api.query_rows.call_args.kwargs['params'] == [f'%{search_text}%']
+
+
+def test_document_search_binds_search_text_for_each_document_table():
+    seadb_api = Mock()
+    search_text = '" OR 1=1 --'
+    seadb_api.get_base_metadata.return_value = {
+        'tables': [
+            {'name': 'knowledge_base', 'columns': []},
+            {'name': 'site_7', 'columns': []},
+        ],
+    }
+    seadb_api.query_rows.return_value = {'results': []}
+
+    list_documents_by_search(
+        seadb_api,
+        'project-uuid',
+        {7: ConnectionType.SITE.value},
+        search_text,
+        50,
+    )
+
+    assert seadb_api.query_rows.call_count == 2
+    for call in seadb_api.query_rows.call_args_list:
+        assert '`title` ILIKE ?' in call.args[1]
+        assert search_text not in call.args[1]
+        assert call.kwargs['params'] == [f'%{search_text}%']

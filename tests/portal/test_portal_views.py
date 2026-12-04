@@ -8,9 +8,10 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import HttpResponse
 from django.test import RequestFactory, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from seahub.portal.middleware import PortalDomainMiddleware
-from seahub.portal.files import GetPortalUploadFileView
+from seahub.portal.files import GetPortalUploadFileView, PortalUploadFileView
 from seahub.portal.models import PortalCustomer, PortalCustomDomain, PortalDomainAlias, ProjectExternalUser
 from seahub.portal.permissions import (
     PortalAnonymousAccessPermission,
@@ -25,6 +26,7 @@ from seahub.portal.utils import (
     set_portal_preview_session,
     get_request_project_and_portal_settings,
 )
+from seahub.utils.storage import get_tmp_upload_owner_key
 from seahub.portal.views import (
     _get_portal_login_context,
     portal_accounts_login_view,
@@ -73,6 +75,45 @@ def test_portal_upload_read_returns_404_for_invalid_path(factory, real_project):
         )
 
     assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_portal_upload_read_hides_file_from_another_anonymous_visitor(factory, real_project):
+    owner_key = get_tmp_upload_owner_key('portal', 'visitor:visitor-a')
+    request = factory.get(f'/upload-file/portal/{real_project.uuid}/{owner_key}/file.png')
+
+    with patch('seahub.portal.files.PortalUploadPermission.has_permission', return_value=True), \
+            patch(
+                'seahub.portal.utils._get_request_identity',
+                return_value=({'username': 'visitor-b', 'visitor_uuid': 'visitor-b', 'is_anonymous': True}, None),
+            ):
+        response = GetPortalUploadFileView.as_view()(
+            request,
+            project_uuid=str(real_project.uuid),
+            file_path=f'{owner_key}/file.png',
+        )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_portal_upload_url_is_scoped_to_anonymous_visitor(factory, real_project, monkeypatch):
+    request = factory.post(
+        f'/api/v1/portal/{real_project.uuid}/upload-file/',
+        data={'file': SimpleUploadedFile('image.png', b'image', content_type='image/png')},
+        format='multipart',
+    )
+    visitor = {'username': 'visitor-a', 'visitor_uuid': 'visitor-a', 'is_anonymous': True}
+    monkeypatch.setattr('seahub.portal.files.get_portal_tmp_upload_owner_id', lambda *_args: 'visitor:visitor-a')
+    monkeypatch.setattr('seahub.portal.files.upload_file_to_tmp_dir', lambda *_args, **_kwargs: '/tmp/owned-image.png')
+    monkeypatch.setattr('seahub.portal.files.get_tmp_upload_url_path', lambda *_args: 'owner/image.png')
+
+    with patch('seahub.portal.files.PortalUploadPermission.has_permission', return_value=True), \
+            patch('seahub.portal.utils._get_request_identity', return_value=(visitor, None)):
+        response = PortalUploadFileView.as_view()(request, project_uuid=str(real_project.uuid))
+
+    assert response.status_code == 201
+    assert response.data['url'] == f'/upload-file/portal/{real_project.uuid}/owner/image.png'
 
 
 def build_session_request(path):

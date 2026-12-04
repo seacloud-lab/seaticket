@@ -25,6 +25,7 @@ from seahub.portal.chat.constants import PORTAL_ANON_CHAT_SESSION_DAILY_LIMIT
 from seahub.portal.chat.utils import (
     encode_portal_chat_image_token,
     mark_anonymous_chat_rate_limit,
+    process_portal_stream_ai_reply,
     rewrite_portal_chat_image_urls,
 )
 from seahub.portal.visitor_session import create_visitor_session
@@ -610,6 +611,56 @@ class TestPortalChatImageRewriteAnonymous:
         assert resp.status_code == 200
         assert raw_image_url not in resp.data['messages'][0]['content']
         assert f'/file/portal-chat-image/{real_project.uuid}/?token=' in resp.data['messages'][0]['content']
+
+    @pytest.mark.parametrize('template', ['![a]({})', '<img alt="a" src="{}">'])
+    def test_streaming_answer_signs_complete_image_before_final_result(self, template):
+        project_uuid = str(uuid4())
+        raw_image_url = f'/file/project/{project_uuid}/attachments/ticket/12/a.png'
+        final_answer = 'The final answer removed the image.'
+        events = [
+            {'answer': template.format(raw_image_url)},
+            {'results': {'answer': final_answer, 'sources': []}},
+        ]
+        ai_response = Mock(iter_lines=lambda: [f'data: {json.dumps(event)}'.encode() for event in events])
+
+        with patch('seahub.portal.chat.utils.cache.delete'), \
+                patch('seahub.portal.chat.utils.PortalChatMessages.objects.create_message', return_value=Mock(id=1)):
+            streamed_events = [json.loads(line.removeprefix('data: ')) for line in process_portal_stream_ai_reply(
+                'task-key', ai_response, project_uuid, 'session-uuid',
+                'abcd', 'query', 'visitor-uuid',
+            )]
+
+        assert raw_image_url not in streamed_events[0]['answer']
+        assert f'/file/portal-chat-image/{project_uuid}/?token=' in streamed_events[0]['answer']
+        assert streamed_events[1]['results']['ai_reply'] == final_answer
+
+    def test_poll_returns_last_assistant_message_not_user_message(self, factory, real_project):
+        _set_portal_settings(real_project, allow_anonymous=True, enable_password_protection=False)
+        visitor = create_visitor_session()
+        session = PortalChatSessions.objects.create_session(
+            project_uuid=str(real_project.uuid),
+            session_name='test',
+            username=visitor['visitor_uuid'],
+        )
+        raw_image_url = f'/file/project/{real_project.uuid}/attachments/ticket/12/a.png'
+        PortalChatMessages.objects.create_message(
+            session.session_uuid, 'abcd', 'assistant', f'![a]({raw_image_url})',
+        )
+        PortalChatMessages.objects.create_message(
+            session.session_uuid, 'efgh', 'user', 'follow-up question',
+        )
+        request = factory.get(
+            f'/api/v1/portal/{real_project.uuid}/chat/',
+            {'session_uuid': session.session_uuid},
+        )
+        from seahub.portal.visitor_session import _sign_visitor_uuid
+        request.COOKIES['portal_visitor_session'] = _sign_visitor_uuid(visitor['visitor_uuid'])
+
+        resp = PortalChatView.as_view()(request, project_uuid=str(real_project.uuid))
+
+        assert resp.status_code == 200
+        assert raw_image_url not in resp.data['ai_reply']
+        assert f'/file/portal-chat-image/{real_project.uuid}/?token=' in resp.data['ai_reply']
 
 
 @pytest.mark.usefixtures('portal_mode_settings')
