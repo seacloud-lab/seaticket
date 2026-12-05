@@ -17,7 +17,7 @@ class EvalExportAPI {
     return this;
   }
 
-  exportChatMessage(projectUuid, { sessionUuid, messageId, dbMessageId, aiReply, corpusId, datasetId, searchScope = 'all' }) {
+  exportChatMessage(projectUuid, { sessionUuid, messageId, dbMessageId, aiReply, corpusId, datasetId, searchScope = 'all', exportType = 'retrieval' }) {
     const url = `${this.server}/api/v1/project/${projectUuid}/eval/export-chat/`;
     return this.req.post(url, {
       session_uuid: sessionUuid,
@@ -27,6 +27,16 @@ class EvalExportAPI {
       corpus_id: corpusId,
       dataset_id: datasetId,
       search_scope: searchScope,
+      export_type: exportType,
+    });
+  }
+
+  exportAgentRun(projectUuid, { runId, corpusId, datasetId }) {
+    const url = `${this.server}/api/v1/project/${projectUuid}/eval/export-agent-run/`;
+    return this.req.post(url, {
+      run_id: runId,
+      corpus_id: corpusId,
+      dataset_id: datasetId,
     });
   }
 

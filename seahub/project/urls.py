@@ -31,7 +31,7 @@ from .agent import (
     AgentRunRegenerateView, AgentRunMaterializeView,
     AgentActionAutoExecuteView, GithubIssueTypesView,
 )
-from .eval_exporter import EvalExportChatView, EvalExportRecordsView
+from .eval_exporter import EvalExportChatView, EvalExportRecordsView, EvalExportAgentRunView
 
 
 urlpatterns = [
@@ -163,6 +163,7 @@ urlpatterns = [
     # evaluation corpus/dataset export (Org Admin only)
     re_path(r'^api/v1/project/(?P<project_uuid>[-0-9a-f]{36})/eval/export-chat/$', EvalExportChatView.as_view(), name='api-v1-project-eval-export-chat'),
     re_path(r'^api/v1/project/(?P<project_uuid>[-0-9a-f]{36})/eval/export-records/$', EvalExportRecordsView.as_view(), name='api-v1-project-eval-export-records'),
+    re_path(r'^api/v1/project/(?P<project_uuid>[-0-9a-f]{36})/eval/export-agent-run/$', EvalExportAgentRunView.as_view(), name='api-v1-project-eval-export-agent-run'),
 ]
 
 # files, must at last
