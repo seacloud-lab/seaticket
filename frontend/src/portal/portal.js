@@ -125,7 +125,7 @@ const Portal = () => {
         });
       };
       if (!isExternalUser) {
-        APIRef.current.listUserInfo = (userIdList) => {
+        APIRef.current.listUserInfo = (_projectUuid, userIdList) => {
           return new Promise((resolve, reject) => {
             resolve({
               data: { user_list: [user] }

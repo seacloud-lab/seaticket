@@ -839,7 +839,7 @@ export const DataProvider = ({
     }}>
       <AIChatToolsProvider projectUuid={projectUuid} projectName={projectName} workspaceID={workspaceID}>
         <NotificationWrapper {...(useNotification ? { projectUuid } : {})}>
-          <CollaboratorsProvider listUserInfo={listUserInfo} getCollaborators={getCollaborators}>
+          <CollaboratorsProvider projectUuid={projectUuid} listUserInfo={listUserInfo} getCollaborators={getCollaborators}>
             <TagsProvider projectUuid={projectUuid} api={api}>
               <MetadataProvider projectUuid={projectUuid} api={api}>
                 <ConnectionsProvider projectUuid={projectUuid} api={api} isSubscribeConnectionsSyncStatus={isSubscribeConnectionsSyncStatus}>
