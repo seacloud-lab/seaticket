@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import classnames from 'classnames';
 import dayjs from 'dayjs';
 import { CustomizeMarkdownViewer } from '@/components';
@@ -10,15 +10,7 @@ import './index.css';
 
 const CommonDetailItem = ({ type, detail }) => {
   const ref = useRef(null);
-
-  const renderContentByType = useCallback((content) => {
-    if (type === CONNECTION_TYPE.DISCOURSE_FORUM) {
-      return (
-        <div className="seaqa-resource-detail-item-content" dangerouslySetInnerHTML={{ __html: content }} />
-      );
-    }
-    return (<CustomizeMarkdownViewer value={content} showTOC={false} />);
-  }, [type]);
+  const contentClassName = type === CONNECTION_TYPE.DISCOURSE_FORUM ? 'seaqa-resource-detail-item-content' : undefined;
 
   useEffect(() => {
     if (!detail.highlight) return;
@@ -43,7 +35,7 @@ const CommonDetailItem = ({ type, detail }) => {
             {dayjs(detail.modified_time).format('YYYY-MM-DD HH:mm:ss')}
           </div>
         </div>
-        {renderContentByType(detail.content)}
+        <CustomizeMarkdownViewer className={contentClassName} value={detail.content} showTOC={false} />
       </div>
       <div className="seaqa-resource-detail-item-divider"></div>
     </>

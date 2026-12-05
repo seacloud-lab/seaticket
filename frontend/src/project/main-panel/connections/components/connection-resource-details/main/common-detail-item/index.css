@@ -21,6 +21,11 @@
   word-wrap: break-word;
 }
 
+.seaqa-resource-detail-item .seaqa-resource-detail-item-content img {
+  max-width: 100%;
+  height: auto;
+}
+
 .seaqa-resource-detail-item .seaqa-resource-detail-item-content :last-child {
   margin-bottom: 0;
 }
