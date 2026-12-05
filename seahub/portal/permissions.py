@@ -39,6 +39,27 @@ def get_request_external_user(request, project_uuid):
     return external_user
 
 
+def get_portal_tmp_upload_owner_id(request, project_uuid):
+    identity = getattr(request, 'identity', {}) or {}
+    if identity.get('is_anonymous'):
+        visitor_uuid = identity.get('visitor_uuid') or identity.get('username')
+        return f'visitor:{visitor_uuid}' if visitor_uuid else ''
+
+    external_user = get_request_external_user(request, str(project_uuid))
+    if external_user and (
+            identity.get('is_external_user') or
+            identity.get('username') == external_user.username or
+            getattr(getattr(request, 'user', None), 'username', '') == external_user.username):
+        return f'external:{external_user.id}'
+
+    preview_username = get_portal_preview_username(request, str(project_uuid))
+    request_username = identity.get('username') or getattr(getattr(request, 'user', None), 'username', '')
+    if preview_username and request_username == preview_username:
+        return f'preview:{preview_username}'
+
+    return f'project:{request_username}' if request_username else ''
+
+
 def get_request_portal_customer(request, project_uuid):
     cached_project_uuid = getattr(request, '_portal_customer_project_uuid', None)
     if cached_project_uuid == project_uuid:

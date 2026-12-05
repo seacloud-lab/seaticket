@@ -4,7 +4,8 @@ import { Utils } from './utils';
 
 export default class UserService {
 
-  constructor() {
+  constructor(projectUuid) {
+    this.projectUuid = projectUuid;
     this.waitingQueryEmails = [];
     this.waitingExecCallbacks = [];
     this.emailUserMap = {};
@@ -39,7 +40,7 @@ export default class UserService {
       return;
     }
     this.pendingTimer = setTimeout(() => {
-      userAPI.listUserInfo(this.waitingQueryEmails).then(res => {
+      userAPI.listUserInfo(this.projectUuid, this.waitingQueryEmails).then(res => {
         const { user_list } = res.data;
         user_list.forEach(user => {
           this.emailUserMap[user.email] = user;

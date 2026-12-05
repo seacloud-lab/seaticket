@@ -45,6 +45,7 @@ from seahub.portal.chat.utils import (
     rewrite_portal_chat_image_urls,
     rewrite_portal_chat_admin_image_urls,
 )
+from seahub.portal.permissions import get_portal_tmp_upload_owner_id
 from seahub.portal.chat.constants import PORTAL_CHAT_ADMIN_IMAGE_TOKEN_TYPE
 from seahub.portal.models import PortalChatSessions, PortalChatMessages
 from seahub.chats.utils import (
@@ -510,7 +511,10 @@ class PortalChatView(APIView):
             while cache.get(chat_task_id_info) is not None:
                 time.sleep(0.1)
 
-            last_message = PortalChatMessages.objects.get_last_message_by_session(session_uuid)
+            last_message = PortalChatMessages.objects.filter(
+                session_uuid=session_uuid,
+                role='assistant',
+            ).order_by('-created_at').first()
             if not last_message:
                 return api_error(status.HTTP_404_NOT_FOUND, 'No messages found.')
 
@@ -630,7 +634,10 @@ class PortalChatView(APIView):
 
             try:
                 record_id = f'{current_session_uuid}/{message_id}'
-                new_url_map = upload_portal_files(project_uuid, temp_image_urls, username, 'portal-chat', record_id)
+                new_url_map = upload_portal_files(
+                    project_uuid, temp_image_urls, username, 'portal-chat', record_id,
+                    owner_id=get_portal_tmp_upload_owner_id(request, project_uuid),
+                )
                 permanent_image_paths = list(new_url_map.keys())
             except Exception as e:
                 logger.exception(f'Failed to upload images to S3: {e}')

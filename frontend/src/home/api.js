@@ -258,9 +258,10 @@ class HomeAPI {
   }
 
   // users
-  listUserInfo(userIdList) {
+  listUserInfo(projectUuid, userIdList) {
     var url = this.server + '/api/v1/user-list/';
     let operation = {
+      project_uuid: projectUuid,
       user_id_list: userIdList
     };
     return this._sendPostRequest(url, operation, { headers: { 'Content-type': 'application/json' } });

@@ -4,13 +4,16 @@ from types import SimpleNamespace
 from unittest.mock import Mock, MagicMock, patch
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache
 
 from seahub.project.models import Projects
 from seahub.portal.apis import (
     PortalKnowledgeBaseRecordsView,
+    PortalKnowledgeBaseRecordView,
     PortalKnowledgeBaseViewsView,
+    PortalUserListView,
     PortalBackgroundImageView,
     PortalLogoView,
     PortalSettingsView,
@@ -30,7 +33,7 @@ from seahub.portal.apis import (
     PortalExternalLoginSendCodeView,
     SQLGeneratorOptionInvalidError,
 )
-from seahub.portal.models import PortalCustomDomain, PortalDomainAlias, PortalExternalInvitation, \
+from seahub.portal.models import PortalCustomer, PortalCustomDomain, PortalDomainAlias, PortalExternalInvitation, \
     ProjectExternalUser, get_portal_tls_ask_cache_key
 from seahub.portal.utils import load_portal_preview_token
 from seahub.portal.portal_issue_types import PortalIssueTypeAPIView
@@ -38,6 +41,9 @@ from seahub.portal.portal_issue_substates import PortalIssueSubstateAPIView
 from seahub.portal.files import PortalFileView
 from seahub.constants import PORTAL_WELCOME_EMAIL_CONTENT, PORTAL_WELCOME_EMAIL_SUBJECT, \
     PORTAL_WELCOME_EMAIL_CONTENT_MAX_LENGTH, PORTAL_WELCOME_EMAIL_SUBJECT_MAX_LENGTH
+from seahub.group.models import GroupUser
+from seahub.organizations.models import OrgGroup
+from seahub.project.models import Workspaces
 
 
 def _set_portal_settings(project, *, enable_portal=True, allow_anonymous=False,
@@ -426,6 +432,216 @@ class TestPortalKnowledgeBaseRecordsView:
         assert resp.status_code == 200
         assert resp.data['records'][0]['_pk'] == 1
 
+
+@pytest.mark.django_db
+class TestPortalKnowledgeBaseRecordView:
+
+    def test_get_passes_seadb_query_with_deleted_filter(self, factory, project_creator, real_project):
+        project = real_project
+        _set_portal_settings(project, allow_anonymous=False)
+        request = factory.get(f'/api/v1/portal/{project.uuid}/knowledge-bases/42/')
+        request.user = project_creator
+        seadb_api = Mock()
+        seadb_api.query_rows.return_value = {'results': [], 'metadata': []}
+
+        with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api):
+            resp = PortalKnowledgeBaseRecordView.as_view()(
+                request, project_uuid=str(project.uuid), knowledge_id='42',
+            )
+
+        assert resp.status_code == 404
+        query = seadb_api.query_rows.call_args.args[1]
+        assert '`_pk` = 42' in query
+        assert '(`deleted` = False OR `deleted` IS NULL)' in query
+
+
+@pytest.fixture
+def portal_mode_settings(settings):
+    settings.IS_PORTAL_MODE = True
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures('portal_mode_settings')
+class TestPortalUserListView:
+
+    def test_returns_only_active_users_from_requested_project(
+            self, factory, project_creator, real_project):
+        project = real_project
+        _set_portal_settings(project, allow_anonymous=False)
+        same_project_user = ProjectExternalUser.objects.create(
+            email='inside@example.com',
+            name='Inside User',
+            username='inside-user',
+            project_uuid=str(project.uuid),
+            activated=True,
+        )
+        inactive_user = ProjectExternalUser.objects.create(
+            email='inactive@example.com',
+            username='inactive-user',
+            project_uuid=str(project.uuid),
+            activated=False,
+        )
+        ProjectExternalUser.objects.create(
+            email='outside@example.com',
+            username='outside-user',
+            project_uuid='00000000-0000-0000-0000-000000000001',
+            activated=True,
+        )
+        request = factory.post(
+            f'/api/v1/portal/{project.uuid}/user-list/',
+            {'user_id_list': [project_creator.username, same_project_user.username,
+                              inactive_user.username, 'outside-user', 'unknown@example.com',
+                              'legacy-user@example.com']},
+            format='json',
+        )
+        request.user = project_creator
+
+        with patch('seahub.portal.apis.get_user_common_info', side_effect=lambda username, **_kwargs: {
+                'email': username, 'name': username, 'avatar_url': '',
+        }) as get_user_info, \
+                patch('seahub.portal.apis.get_default_avatar_url', return_value='/avatars/default.png'):
+            response = PortalUserListView.as_view()(
+                request, project_uuid=str(project.uuid),
+            )
+
+        assert response.status_code == 200
+        assert [user['email'] for user in response.data['user_list']] == [
+            project_creator.username, same_project_user.username, inactive_user.username, 'outside-user',
+            'unknown@example.com', 'legacy-user@example.com',
+        ]
+        external_user = response.data['user_list'][1]
+        assert external_user == {
+            'email': same_project_user.username,
+            'name': 'Inside User',
+            'avatar_url': '/avatars/default.png',
+        }
+        assert response.data['user_list'][2]['name'] == 'inactive-user'
+        assert response.data['user_list'][3]['name'] == 'outside-user'
+        assert response.data['user_list'][4]['name'] == 'unknown'
+        assert response.data['user_list'][5]['name'] == 'legacy-user'
+        assert all('contact_email' not in user for user in response.data['user_list'])
+        assert get_user_info.call_count == 1
+
+    def test_external_user_cannot_resolve_user_from_another_project(
+            self, factory, real_project):
+        project = real_project
+        _set_portal_settings(project, allow_anonymous=False)
+        customer_a = PortalCustomer.objects.create(project_uuid=str(project.uuid), name='Customer A')
+        customer_b = PortalCustomer.objects.create(project_uuid=str(project.uuid), name='Customer B')
+        customer = ProjectExternalUser.objects.create(
+            email='current@example.com',
+            username='current-external',
+            project_uuid=str(project.uuid),
+            customer_id=customer_a.id,
+            activated=True,
+        )
+        ProjectExternalUser.objects.create(
+            email='other@example.com',
+            username='other-external',
+            project_uuid=str(project.uuid),
+            customer_id=customer_b.id,
+            activated=True,
+        )
+        request = factory.post(
+            f'/api/v1/portal/{project.uuid}/user-list/',
+            {'user_id_list': ['current-external', 'other-external']},
+            format='json',
+        )
+        request.user = AnonymousUser()
+        request.session.update({
+            'portal_external_username': customer.username,
+            'portal_external_project_uuid': str(project.uuid),
+        })
+
+        with patch('seahub.portal.apis.get_user_common_info', side_effect=lambda username, **_kwargs: {
+                'email': username, 'name': username, 'avatar_url': '',
+        }) as get_user_info, \
+                patch('seahub.portal.apis.get_default_avatar_url', return_value='/avatars/default.png'):
+            response = PortalUserListView.as_view()(
+                request, project_uuid=str(project.uuid),
+            )
+
+        assert response.status_code == 200
+        assert [user['email'] for user in response.data['user_list']] == [
+            'current-external', 'other-external',
+        ]
+        assert response.data['user_list'][0]['name'] == 'current'
+        assert response.data['user_list'][1] == {
+            'email': 'other-external',
+            'name': 'other-external',
+            'avatar_url': '/avatars/default.png',
+        }
+        get_user_info.assert_not_called()
+
+    def test_external_user_can_resolve_user_in_same_customer(self, factory, real_project):
+        project = real_project
+        _set_portal_settings(project, allow_anonymous=False)
+        customer = PortalCustomer.objects.create(project_uuid=str(project.uuid), name='Customer A')
+        caller = ProjectExternalUser.objects.create(
+            email='caller@example.com',
+            username='customer-caller',
+            project_uuid=str(project.uuid),
+            customer_id=customer.id,
+            activated=True,
+        )
+        teammate = ProjectExternalUser.objects.create(
+            email='teammate@example.com',
+            name='Customer Teammate',
+            username='customer-teammate',
+            project_uuid=str(project.uuid),
+            customer_id=customer.id,
+            activated=True,
+        )
+        request = factory.post(
+            f'/api/v1/portal/{project.uuid}/user-list/',
+            {'user_id_list': [teammate.username]},
+            format='json',
+        )
+        request.user = AnonymousUser()
+        request.session.update({
+            'portal_external_username': caller.username,
+            'portal_external_project_uuid': str(project.uuid),
+        })
+
+        with patch('seahub.portal.apis.get_default_avatar_url', return_value='/avatars/default.png'):
+            response = PortalUserListView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert response.status_code == 200
+        assert response.data['user_list'] == [{
+            'email': teammate.username,
+            'name': 'Customer Teammate',
+            'avatar_url': '/avatars/default.png',
+        }]
+
+    def test_batch_resolves_group_members_and_keeps_non_members_obfuscated(
+            self, factory, project_creator):
+        group_owner = f'owner-{project_creator.username}'
+        group = OrgGroup.objects.create_org_group(1, f'group-{project_creator.username}', group_owner)
+        GroupUser.objects.group_add_member(group.group_id, project_creator.username)
+        workspace = Workspaces.objects.create(owner=f'{group.group_id}@seafile_group', org_id=1)
+        project = Projects.objects.create_project(group_owner, workspace, 'portal-group-user-list')
+        _set_portal_settings(project, allow_anonymous=False)
+        request = factory.post(
+            f'/api/v1/portal/{project.uuid}/user-list/',
+            {'user_id_list': [project_creator.username, 'other@example.com']},
+            format='json',
+        )
+        request.user = project_creator
+
+        with patch('seahub.portal.apis.get_user_common_info', return_value={
+                'email': project_creator.username, 'name': 'Member', 'avatar_url': '/member.png',
+        }) as get_user_info, \
+                patch('seahub.portal.apis.get_default_avatar_url', return_value='/avatars/default.png'):
+            response = PortalUserListView.as_view()(
+                request, project_uuid=str(project.uuid),
+            )
+
+        assert response.status_code == 200
+        assert response.data['user_list'] == [
+            {'email': project_creator.username, 'name': 'Member', 'avatar_url': '/member.png'},
+            {'email': 'other@example.com', 'name': 'other', 'avatar_url': '/avatars/default.png'},
+        ]
+        get_user_info.assert_called_once_with(project_creator.username, include_contact_email=False)
 
 @pytest.mark.django_db
 class TestPortalIssueMetadataView:

@@ -39,6 +39,7 @@ from seahub.utils.io import query_io_task_status, zip_email_attachments
 from seahub.utils.hasher import AESPasswordHasher
 from seahub.project.seadb_api import SeaDBAPI
 from seahub.project.view_utils import SQLGeneratorOptionInvalidError
+from seahub.group.models import GroupUser
 from seahub.project.constants import DataEventType, PORTAL_ISSUE_DEFAULT_SUBSTATE_CACHE_TIMEOUT, PORTAL_ISSUE_DEFAULT_SUBSTATE_CACHE_PREFIX, KNOWLEDGE_BASE_DISPLAY_ALL_COLUMNS, ConnectionType, EMAIL_ATTACHMENT_TEMP_DIR, EMAIL_ATTACHMENTS_ZIP_NAME
 from seahub.seadb_models.utils import list_knowledge_base_records, list_my_portal_issues, list_portal_issues_view_records, list_trash_portal_issues, list_portal_issue_comments_records, list_portal_issues_view_records, strip_portal_issue_internal_columns, list_email_record_details
 from seahub.tickets.ticket_utils import check_ticket_creation_interval, get_column_from_columns_by_name, \
@@ -48,7 +49,7 @@ from seahub.knowledge_base.models import KnowledgeBaseViews
 from seahub.utils.decorators import require_org_context
 from seahub.portal.permissions import PortalKnowledgeBasePermission, PortalIssuePermission, PortalEmailPermission, PortalAnonymousAccessPermission, \
     can_access_portal_issue, check_portal_issue_permission, get_request_external_user, get_request_portal_customer, \
-    is_project_user, PortalAdminPermission
+    is_project_user, PortalAdminPermission, get_portal_tmp_upload_owner_id
 from seahub.portal.models import PortalCustomer, ProjectExternalUser, PortalCustomDomain, PortalDomainAlias, get_portal_tls_ask_cache_key,\
     PORTAL_TLS_ASK_CACHE_TIMEOUT, get_preferred_portal_domain, get_service_portal_domain
 from seahub.portal.utils import PORTAL_EXTERNAL_LOGIN_CODE_TTL, PORTAL_EXTERNAL_LOGIN_SEND_COOLDOWN, PORTAL_EXTERNAL_LOGIN_VERIFY_FAIL_LIMIT, \
@@ -74,6 +75,7 @@ from seahub.portal.portal_utils import get_portal_issue, get_portal_issue_commen
 
 from seahub.seadb_models.models import SchemaTables
 from seahub.settings import LOGIN_REMEMBER_DAYS
+from seahub.avatar.util import get_default_avatar_url
 
 logger = logging.getLogger(__name__)
 
@@ -437,7 +439,10 @@ class PortalIssuesView(APIView):
 
             if file_urls:
                 try:
-                    new_file_urls_dict = upload_portal_files(project_uuid, file_urls, username, 'portal-issues', int(portal_issue_pk))
+                    new_file_urls_dict = upload_portal_files(
+                        project_uuid, file_urls, username, 'portal-issues', int(portal_issue_pk),
+                        owner_id=get_portal_tmp_upload_owner_id(request, project_uuid),
+                    )
                     updated_content = replace_file_url_in_content(content, new_file_urls_dict)
                     if updated_content != content:
                         seadb_api.update_rows(project_uuid, portal_issues_table_name, [{
@@ -1386,7 +1391,10 @@ class PortalIssueView(APIView):
         # upload files
         if file_urls:
             try:
-                new_file_urls_dict = upload_portal_files(project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')))
+                new_file_urls_dict = upload_portal_files(
+                    project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')),
+                    owner_id=get_portal_tmp_upload_owner_id(request, project_uuid),
+                )
                 content = replace_file_url_in_content(content, new_file_urls_dict)
             except Exception as e:
                 logger.error(e)
@@ -1592,7 +1600,10 @@ class PortalIssueCommentsView(APIView):
         # upload files
         if file_urls:
             try:
-                new_file_urls_dict = upload_portal_files(project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')))
+                new_file_urls_dict = upload_portal_files(
+                    project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')),
+                    owner_id=get_portal_tmp_upload_owner_id(request, project_uuid),
+                )
                 content = replace_file_url_in_content(content, new_file_urls_dict)
             except Exception as e:
                 logger.error(e)
@@ -1713,7 +1724,10 @@ class PortalIssueCommentView(APIView):
          # upload files
         if file_urls:
             try:
-                new_file_urls_dict = upload_portal_files(project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')))
+                new_file_urls_dict = upload_portal_files(
+                    project_uuid, file_urls, username, 'portal-issues', int(issue.get('_pk')),
+                    owner_id=get_portal_tmp_upload_owner_id(request, project_uuid),
+                )
                 content = replace_file_url_in_content(content, new_file_urls_dict)
             except Exception as e:
                 logger.error(e)
@@ -1957,7 +1971,7 @@ class PortalKnowledgeBaseRecordView(APIView):
 
 class PortalUserListView(APIView):
     authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalAnonymousAccessPermission,)
+    permission_classes = (PortalIssuePermission,)
     throttle_classes = (UserRateThrottle,)
 
     def post(self, request, project_uuid):
@@ -1965,6 +1979,10 @@ class PortalUserListView(APIView):
         if not isinstance(user_id_list, list):
             error_msg = 'user_id_list invalid.'
             return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
+
+        project = getattr(request, 'project', None)
+        if not project or str(project.uuid) != str(project_uuid):
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
 
         is_authenticated = bool(getattr(request.user, 'is_authenticated', False))
 
@@ -1979,11 +1997,59 @@ class PortalUserListView(APIView):
         if not is_authenticated and not is_external:
             return Response({'user_list': []})
 
+        candidate_usernames = {
+            user_id for user_id in user_id_list if isinstance(user_id, str)
+        }
+        workspace_owner = project.workspace.owner
+        if '@seafile_group' in workspace_owner:
+            try:
+                group_id = int(workspace_owner.split('@', 1)[0])
+            except ValueError:
+                project_usernames = set()
+            else:
+                project_usernames = set(GroupUser.objects.filter(
+                    group_id=group_id,
+                    user_name__in=candidate_usernames,
+                ).values_list('user_name', flat=True))
+        else:
+            project_usernames = candidate_usernames.intersection({workspace_owner})
+
+        external_user = get_request_external_user(request, str(project_uuid))
+        project_external_user_query = ProjectExternalUser.objects.filter(
+            project_uuid=project_uuid,
+            activated=True,
+            username__in=candidate_usernames,
+        )
+        if external_user:
+            customer = get_request_portal_customer(request, str(project_uuid))
+            if customer:
+                project_external_user_query = project_external_user_query.filter(customer_id=customer.id)
+            else:
+                project_external_user_query = project_external_user_query.none()
+        project_external_users = {
+            item.username: item for item in project_external_user_query
+        }
         user_list = []
         for user_id in user_id_list:
             if not isinstance(user_id, str):
                 continue
-            user_info = get_user_common_info(user_id, include_contact_email=False)
+            external_user = project_external_users.get(user_id)
+            if external_user:
+                user_list.append({
+                    'email': user_id,
+                    'name': external_user.name or external_user.email.split('@', 1)[0],
+                    'avatar_url': get_default_avatar_url(),
+                })
+                continue
+
+            if user_id in project_usernames:
+                user_info = get_user_common_info(user_id, include_contact_email=False)
+            else:
+                user_info = {
+                    'email': user_id,
+                    'name': user_id.split('@', 1)[0],
+                    'avatar_url': get_default_avatar_url(),
+                }
             user_list.append(user_info)
 
         return Response({'user_list': user_list})

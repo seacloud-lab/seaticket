@@ -310,9 +310,11 @@ def list_tickets_by_link_search(seadb_api, project_uuid, search_text, start, end
             display_columns.append(column)
     display_columns_names = [column['name'] for column in display_columns]
     column_join = ', '.join(['`%s`' % column_name for column_name in display_columns_names])
-    sql = f'SELECT {column_join} FROM `tickets` WHERE `title` ILIKE "%{search_text}%" AND (`deleted` = False OR `deleted` IS NULL) LIMIT {start}, {end}'
+    sql = f'SELECT {column_join} FROM `tickets` WHERE `title` ILIKE ? AND (`deleted` = False OR `deleted` IS NULL) LIMIT {start}, {end}'
     try:
-        res = seadb_api.query_rows(project_uuid, sql, convert_keys=False)
+        res = seadb_api.query_rows(
+            project_uuid, sql, params=[f'%{search_text}%'], convert_keys=False,
+        )
         records = res.get('results', [])
     except Exception as e:
         logger.error(f'SeaDB query error for connection tickets: {e}')
@@ -327,8 +329,9 @@ def list_tickets_by_search(seadb_api, project_uuid, search_text, start, end):
     if not table_metadata:
         return []
 
-    sql = f'SELECT `_pk`, `title` FROM `tickets` WHERE `title` ILIKE "%{search_text}%" AND (`deleted` = False OR `deleted` IS NULL) LIMIT {start}, {end}'
-    ticket_data = seadb_api.query_rows(project_uuid, sql).get('results')
+    sql = f'SELECT `_pk`, `title` FROM `tickets` WHERE `title` ILIKE ? AND (`deleted` = False OR `deleted` IS NULL) LIMIT {start}, {end}'
+    params = [f'%{search_text}%']
+    ticket_data = seadb_api.query_rows(project_uuid, sql, params=params).get('results')
     return ticket_data
 
 
@@ -997,9 +1000,11 @@ def list_documents_by_search(seadb_api, project_uuid, documents_connection_id_ty
             continue
         fields_str = fields_str[:-2]
 
-        sql = f'SELECT {fields_str} FROM `{table["name"]}` WHERE `title` ILIKE "%{search_text}%" AND (`deleted` = False OR `deleted` IS NULL) LIMIT 0, {limit - len(results)}'
+        sql = f'SELECT {fields_str} FROM `{table["name"]}` WHERE `title` ILIKE ? AND (`deleted` = False OR `deleted` IS NULL) LIMIT 0, {limit - len(results)}'
 
-        for result in seadb_api.query_rows(project_uuid, sql).get('results', []):
+        for result in seadb_api.query_rows(
+                project_uuid, sql, params=[f'%{search_text}%'],
+        ).get('results', []):
             result['type'] = table['type']
             if 'connection_id' in table:
                 result['connection_id'] = table['connection_id']

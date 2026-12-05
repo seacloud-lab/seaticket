@@ -2,8 +2,9 @@ const PENDING_INTERVAL = 1000; // 1s
 
 class UserService {
 
-  constructor({ api, mediaUrl = '' }) {
+  constructor({ api, mediaUrl = '', projectUuid }) {
     this.api = api;
+    this.projectUuid = projectUuid;
     this.defaultAvatarUrl = `${mediaUrl}/avatars/default.png`;
     this.waitingQueryEmails = [];
     this.waitingExecCallbacks = [];
@@ -34,7 +35,7 @@ class UserService {
   startQueryUsers = () => {
     if (this.pendingTimer || this.waitingQueryEmails.length === 0) return;
     this.pendingTimer = setTimeout(() => {
-      this.api && this.api(this.waitingQueryEmails).then(res => {
+      this.api && this.api(this.projectUuid, this.waitingQueryEmails).then(res => {
         const { user_list } = res.data;
         user_list.forEach(user => {
           this.emailUserMap[user.email] = user;

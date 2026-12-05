@@ -265,8 +265,7 @@ class PortalAPI {
     return this.req.get(url);
   }
 
-  listUserInfo(userIdList) {
-    const { projectUuid } = (window.app && window.app.pageOptions) || {};
+  listUserInfo(projectUuid, userIdList) {
     const url = this.server + '/api/v1/portal/' + projectUuid + '/user-list/';
     return this.req.post(url, { user_id_list: userIdList });
   }
