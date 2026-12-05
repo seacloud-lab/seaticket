@@ -1971,7 +1971,7 @@ class PortalKnowledgeBaseRecordView(APIView):
 
 class PortalUserListView(APIView):
     authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalAnonymousAccessPermission,)
+    permission_classes = (PortalIssuePermission,)
     throttle_classes = (UserRateThrottle,)
 
     def post(self, request, project_uuid):

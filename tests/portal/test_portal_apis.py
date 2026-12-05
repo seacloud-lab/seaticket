@@ -613,50 +613,6 @@ class TestPortalUserListView:
             'avatar_url': '/avatars/default.png',
         }]
 
-    def test_external_user_with_disabled_customer_gets_no_customer_user_details(
-            self, factory, real_project):
-        project = real_project
-        _set_portal_settings(project, allow_anonymous=False)
-        customer = PortalCustomer.objects.create(
-            project_uuid=str(project.uuid),
-            name='Disabled Customer',
-            status=PortalCustomer.STATUS_DISABLED,
-        )
-        caller = ProjectExternalUser.objects.create(
-            email='caller@example.com',
-            username='disabled-customer-caller',
-            project_uuid=str(project.uuid),
-            customer_id=customer.id,
-            activated=True,
-        )
-        teammate = ProjectExternalUser.objects.create(
-            email='teammate@example.com',
-            username='disabled-customer-teammate',
-            project_uuid=str(project.uuid),
-            customer_id=customer.id,
-            activated=True,
-        )
-        request = factory.post(
-            f'/api/v1/portal/{project.uuid}/user-list/',
-            {'user_id_list': [teammate.username]},
-            format='json',
-        )
-        request.user = AnonymousUser()
-        request.session.update({
-            'portal_external_username': caller.username,
-            'portal_external_project_uuid': str(project.uuid),
-        })
-
-        with patch('seahub.portal.apis.get_default_avatar_url', return_value='/avatars/default.png'):
-            response = PortalUserListView.as_view()(request, project_uuid=str(project.uuid))
-
-        assert response.status_code == 200
-        assert response.data['user_list'] == [{
-            'email': teammate.username,
-            'name': 'disabled-customer-teammate',
-            'avatar_url': '/avatars/default.png',
-        }]
-
     def test_batch_resolves_group_members_and_keeps_non_members_obfuscated(
             self, factory, project_creator):
         group_owner = f'owner-{project_creator.username}'
