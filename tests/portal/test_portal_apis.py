@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, MagicMock, patch
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache
 
@@ -454,7 +455,13 @@ class TestPortalKnowledgeBaseRecordView:
         assert '(`deleted` = False OR `deleted` IS NULL)' in query
 
 
+@pytest.fixture
+def portal_mode_settings(settings):
+    settings.IS_PORTAL_MODE = True
+
+
 @pytest.mark.django_db
+@pytest.mark.usefixtures('portal_mode_settings')
 class TestPortalUserListView:
 
     def test_returns_only_active_users_from_requested_project(
@@ -540,7 +547,7 @@ class TestPortalUserListView:
             {'user_id_list': ['current-external', 'other-external']},
             format='json',
         )
-        request.user = SimpleNamespace(is_authenticated=False, username='')
+        request.user = AnonymousUser()
         request.session.update({
             'portal_external_username': customer.username,
             'portal_external_project_uuid': str(project.uuid),
@@ -590,7 +597,7 @@ class TestPortalUserListView:
             {'user_id_list': [teammate.username]},
             format='json',
         )
-        request.user = SimpleNamespace(is_authenticated=False, username='')
+        request.user = AnonymousUser()
         request.session.update({
             'portal_external_username': caller.username,
             'portal_external_project_uuid': str(project.uuid),
@@ -634,7 +641,7 @@ class TestPortalUserListView:
             {'user_id_list': [teammate.username]},
             format='json',
         )
-        request.user = SimpleNamespace(is_authenticated=False, username='')
+        request.user = AnonymousUser()
         request.session.update({
             'portal_external_username': caller.username,
             'portal_external_project_uuid': str(project.uuid),
