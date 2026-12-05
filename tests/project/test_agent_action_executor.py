@@ -319,20 +319,30 @@ def test_link_existing_ticket_normalizes_portal_issue_key():
 
 def test_portal_issue_reply_inserts_comment_and_updates_issue():
     executor = AgentActionExecutor()
+    project = Mock()
+    issue = {'_pk': 42, 'title': 'Portal report'}
     seadb_api = Mock()
     seadb_api.insert_rows.return_value = {'pks': [9]}
     seadb_api.query_rows.return_value = {'results': [{'count': 3}]}
 
     with patch(
         'seahub.project.agent.action_executor.get_portal_issue',
-        return_value=({'_pk': 42, 'title': 'Portal report'}, None),
-    ):
-        result = executor._execute_portal_issue_suggest_reply(
+        return_value=(issue, None),
+    ), patch(
+        'seahub.project.agent.action_executor.send_portal_issue_reply_notification',
+    ) as notify:
+        result = executor.execute_action(
             seadb_api,
+            project,
             'project-uuid',
-            '42',
-            'Thanks for the details.',
-            'Agent',
+            {
+                'target_item_type': 'portal_issue',
+                'target_item_id': '42',
+                'tool_name': 'suggest_reply',
+                'suggestion_content': 'Thanks for the details.',
+            },
+            operator='operator',
+            auto_executed=True,
         )
 
     assert result['success'] is True
@@ -345,6 +355,7 @@ def test_portal_issue_reply_inserts_comment_and_updates_issue():
     updated_issue = seadb_api.update_rows.call_args.args[2][0]
     assert updated_issue['pk'] == 42
     assert updated_issue['row']['comment_count'] == 3
+    notify.assert_called_once_with(project, issue, 'Agent')
 
 
 def test_portal_issue_create_ticket_uses_portal_link_key():

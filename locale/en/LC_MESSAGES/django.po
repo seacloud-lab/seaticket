@@ -1589,6 +1589,19 @@ msgid ""
 "below to start:"
 msgstr ""
 
+#: seahub/portal/portal_utils.py:196
+#: seahub/templates/portal/issue_reply_email.html:6
+msgid "Your issue has a new reply"
+msgstr ""
+
+#: seahub/templates/portal/issue_reply_email.html:8
+msgid "Sign in to the portal and open My Issues to read the reply."
+msgstr ""
+
+#: seahub/templates/portal/issue_reply_email.html:12
+msgid "View issue"
+msgstr ""
+
 #: seahub/templates/portal_login.html:4
 msgid "Portal Login"
 msgstr ""

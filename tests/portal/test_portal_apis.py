@@ -6,6 +6,7 @@ from unittest.mock import Mock, MagicMock, patch
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache
+from django.core import mail
 
 from seahub.project.models import Projects
 from seahub.portal.apis import (
@@ -30,7 +31,7 @@ from seahub.portal.apis import (
     PortalExternalLoginSendCodeView,
     SQLGeneratorOptionInvalidError,
 )
-from seahub.portal.models import PortalCustomDomain, PortalDomainAlias, PortalExternalInvitation, \
+from seahub.portal.models import PortalCustomer, PortalCustomDomain, PortalDomainAlias, PortalExternalInvitation, \
     ProjectExternalUser, get_portal_tls_ask_cache_key
 from seahub.portal.utils import load_portal_preview_token
 from seahub.portal.portal_issue_types import PortalIssueTypeAPIView
@@ -222,8 +223,27 @@ class TestPortalIssuesView:
 
 class TestPortalIssueCommentsView:
 
-    def test_post_success_sends_comment_event(self, factory, project_creator, real_project):
+    @pytest.mark.parametrize('mail_error', [False, True])
+    def test_post_notifies_submitter_even_with_welcome_emails_disabled(
+            self, factory, project_creator, real_project, settings, mailoutbox, mail_error):
         project = real_project
+        project_uuid = str(project.uuid)
+        settings.ENABLE_PORTAL_DOMAIN = False
+        settings.SEAQA_WEB_SERVICE_URL = 'https://tickets.example.com:8443'
+        settings.SITE_ROOT = '/support/'
+        _set_portal_settings(project, portal_name='Acme Support', enable_send_email=False)
+        PortalDomainAlias.objects.ensure_alias(project_uuid)
+        alias = PortalDomainAlias.objects.get_by_project_uuid(project_uuid)
+        customer = PortalCustomer.objects.create(project_uuid=project_uuid, name='Acme')
+        submitter = ProjectExternalUser.objects.create(
+            project_uuid=project_uuid, customer_id=customer.id, activated=True,
+            username='portal-submitter', email='submitter@example.com',
+        )
+        ProjectExternalUser.objects.create(
+            project_uuid=project_uuid, customer_id=customer.id, activated=True,
+            username='portal-colleague', email='colleague@example.com',
+        )
+        issue = {'_pk': 42, 'title': 'Portal <report>', 'creator': submitter.username, 'customer_id': customer.id}
         request = factory.post(
             f"/api/v1/portal/{project.uuid}/issues/42/comments/",
             data={'content': json.dumps({'text': 'More details'})},
@@ -236,8 +256,7 @@ class TestPortalIssueCommentsView:
 
         with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api), \
                 patch(
-                    'seahub.portal.apis.get_portal_issue',
-                    return_value=({'_pk': 42, 'title': 'Portal report'}, None),
+                    'seahub.portal.apis.get_portal_issue', return_value=(issue, None),
                 ), \
                 patch(
                     'seahub.portal.apis.check_portal_issue_comment_creation_interval',
@@ -245,16 +264,21 @@ class TestPortalIssueCommentsView:
                 ), \
                 patch(
                     'seahub.portal.apis.send_portal_issue_data_update_msg'
-                ) as send_data_event:
+                ) as send_data_event, \
+                patch('seahub.portal.portal_utils.IS_EMAIL_CONFIGURED', True), \
+                patch.object(
+                    mail.EmailMessage, 'send',
+                    autospec=True, side_effect=OSError('SMTP unavailable') if mail_error else mail.EmailMessage.send,
+                ) as send:
             resp = PortalIssueCommentsView.as_view()(
                 request,
-                project_uuid=str(project.uuid),
+                project_uuid=project_uuid,
                 issue_id='42',
             )
 
         assert resp.status_code == 201
         send_data_event.assert_called_once_with(
-            str(project.uuid),
+            project_uuid,
             42,
             event={
                 'type': 'portal_issue_comment_added',
@@ -270,6 +294,37 @@ class TestPortalIssueCommentsView:
                 },
             },
         )
+        send.assert_called_once()
+        if mail_error:
+            assert not mailoutbox
+        else:
+            assert len(mailoutbox) == 1
+            message = mailoutbox[0]
+            assert message.to == [submitter.email]
+            assert message.subject == 'Your issue has a new reply'
+            assert message.content_subtype == 'html'
+            assert '#42 Portal &lt;report&gt;' in message.body
+            assert f'https://tickets.example.com:8443/support/portals/{alias.prefix}/my-issues/42/' in message.body
+            assert 'More details' not in message.body
+
+    def test_failed_comment_insert_does_not_notify(self, factory, project_creator, real_project):
+        project_uuid = str(real_project.uuid)
+        request = factory.post(
+            f'/api/v1/portal/{project_uuid}/issues/42/comments/',
+            data={'content': json.dumps({'text': 'Reply'})},
+            format='multipart',
+        )
+        request.user = project_creator
+        seadb_api = Mock()
+        seadb_api.insert_rows.return_value = {'pks': []}
+        with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api), \
+                patch('seahub.portal.apis.get_portal_issue', return_value=({'_pk': 42}, None)), \
+                patch('seahub.portal.apis.check_portal_issue_comment_creation_interval', return_value=True), \
+                patch('seahub.portal.apis.send_portal_issue_reply_notification') as notify:
+            response = PortalIssueCommentsView.as_view()(request, project_uuid=project_uuid, issue_id='42')
+
+        assert response.status_code == 500
+        notify.assert_not_called()
 
 
 class TestPortalMyIssuesView:
@@ -516,7 +571,7 @@ class TestPortalSettingsView:
 
         assert resp.status_code == 403
 
-    def test_get_returns_default_welcome_email_settings(self, factory, project_creator, real_project):
+    def test_get_returns_default_email_settings(self, factory, project_creator, real_project):
         project = real_project
         _set_portal_settings(project, allow_anonymous=False)
 
@@ -527,8 +582,29 @@ class TestPortalSettingsView:
 
         assert resp.status_code == 200
         assert resp.data['enable_send_email'] is True
+        assert resp.data['enable_issue_reply_email'] is True
         assert resp.data['welcome_email_subject'] == PORTAL_WELCOME_EMAIL_SUBJECT
         assert resp.data['welcome_email_content'] == PORTAL_WELCOME_EMAIL_CONTENT
+
+    def test_post_updates_reply_email_setting_independently(self, factory, project_creator, real_project):
+        project_uuid = str(real_project.uuid)
+        url = f'/api/v1/portal/{project_uuid}/settings/'
+        view = PortalSettingsView.as_view()
+        for update, welcome_enabled, reply_enabled in [
+            ({'enable_issue_reply_email': 0}, True, False),
+            ({'enable_send_email': 0}, False, False),
+            ({'enable_issue_reply_email': 1}, False, True),
+        ]:
+            request = factory.post(url, data=update, format='json')
+            request.user = project_creator
+            assert view(request, project_uuid=project_uuid).status_code == 200
+
+            request = factory.get(url)
+            request.user = project_creator
+            response = view(request, project_uuid=project_uuid)
+            assert response.status_code == 200
+            assert response.data['enable_send_email'] is welcome_enabled
+            assert response.data['enable_issue_reply_email'] is reply_enabled
 
     def test_get_returns_custom_welcome_email_settings(self, factory, project_creator, real_project):
         project = real_project
@@ -556,9 +632,10 @@ class TestPortalSettingsView:
 
         assert resp.status_code == 403
 
-    def test_post_invalid_params(self, factory, project_creator, real_project):
+    @pytest.mark.parametrize('field', ['allow_anonymous', 'enable_issue_reply_email'])
+    def test_post_invalid_params(self, factory, project_creator, real_project, field):
         project = real_project
-        request = factory.post(f"/api/v1/portal/{project.uuid}/settings/", data={'allow_anonymous': 'x'}, format='json')
+        request = factory.post(f"/api/v1/portal/{project.uuid}/settings/", data={field: 'x'}, format='json')
         request.user = project_creator
 
         resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
