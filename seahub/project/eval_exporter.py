@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Org-Admin evaluation data exporter that writes directly into Seafile directory."""
+import datetime
 import hashlib
 import json
 import logging
@@ -329,18 +330,30 @@ def _strip_internal_seadb_fields(row):
 _TITLE_FILENAME_SOURCE_TYPES = {
     ExtraSourceType.TICKET.value,
     ExtraSourceType.KNOWLEDGE_BASE.value,
+    ConnectionType.GITHUB_ISSUE.value,
     ConnectionType.DISCOURSE_FORUM.value,
     ConnectionType.EMAIL.value,
     ConnectionType.GENERAL_TASK.value,
 }
 
 
+def _readable_filename_part(text, max_len=40):
+    """Sanitize human-readable text (keeping CJK/ASCII) into a safe filename segment."""
+    cleaned = re.sub(r'[/\\:*?"<>|\r\n\t\s]+', '_', str(text or '').strip())
+    cleaned = re.sub(r'_+', '_', cleaned).strip('._- ')
+    if not cleaned or cleaned in ('.', '..'):
+        return ''
+    return cleaned[:max_len].rstrip('._- ')
+
+
 def _record_filename(logical_doc_id, source_type=None, title=None, pk=None):
     st = source_type or logical_doc_id.split(':', 1)[0]
     if st in _TITLE_FILENAME_SOURCE_TYPES:
-        clean_title = _UNSAFE_DIRNAME_RE.sub('_', str(title or '').strip()).strip('. ')
+        clean_title = _UNSAFE_DIRNAME_RE.sub('_', re.sub(r'[\r\n\t]+', ' ', str(title or '')).strip()).strip('. ')
         biz_key = logical_doc_id.split(':', 1)[1]
-        if st == ConnectionType.DISCOURSE_FORUM.value:
+        if st == ConnectionType.GITHUB_ISSUE.value:
+            suffix = _sanitize_slug(biz_key.rsplit('#', 1)[-1], max_len=32)
+        elif st == ConnectionType.DISCOURSE_FORUM.value:
             suffix = _sanitize_slug(biz_key, max_len=32)
         elif st == ConnectionType.GENERAL_TASK.value:
             suffix = _sanitize_slug(biz_key, max_len=32)
@@ -559,10 +572,13 @@ class EvalExportChatView(APIView):
         db_message_id = request.data.get('db_message_id')
         ai_reply_hint = str(request.data.get('ai_reply') or '').strip()
         search_scope = str(request.data.get('search_scope') or 'all').strip().lower()
+        export_type = str(request.data.get('export_type') or 'retrieval').strip().lower()
         if not session_uuid:
             return api_error(status.HTTP_400_BAD_REQUEST, 'session_uuid is required.')
         if search_scope not in ('all', 'documents', 'issues', 'tasks'):
             return api_error(status.HTTP_400_BAD_REQUEST, 'search_scope invalid.')
+        if export_type not in ('retrieval', 'chat'):
+            return api_error(status.HTTP_400_BAD_REQUEST, 'export_type must be retrieval or chat.')
 
         try:
             corpus_id = _safe_identifier(request.data.get('corpus_id'), 'corpus_id')
@@ -665,25 +681,71 @@ class EvalExportChatView(APIView):
             writer.write_json(dataset_meta_rel, {
                 'dataset_id': dataset_id,
                 'corpus_id': corpus_id,
-                'description': f'Retrieval evaluation cases exported from {project.project_name}',
+                'eval_type': export_type,
+                'description': f'{export_type.capitalize()} evaluation cases exported from {project.project_name}',
             })
 
-        case_id = f"ret_{session_uuid[:8]}_{assistant_msg.message_id}"
-        case_payload = {
-            'case_id': case_id,
-            'corpus_id': corpus_id,
-            'enabled': False,
-            'search_scope': search_scope,
-            'query': user_query,
-            'expected_doc_ids': expected_doc_ids,
-            'match_mode': 'any',
-            'notes': f'Exported from chat session {session_uuid} message {assistant_msg.message_id}. Review expected_doc_ids then set enabled=true.',
-        }
-        case_path = writer.write_json(f'datasets/{dataset_id}/{case_id}.json', case_payload)
+        proj_part = _readable_filename_part(project.project_name, max_len=20)
+        query_part = _readable_filename_part(user_query or getattr(session, 'session_name', ''), max_len=40)
+        session_title = str(getattr(session, 'session_name', '') or '').strip()
+
+        if export_type == 'chat':
+            assistant_idx = messages.index(assistant_msg)
+            history = []
+            for prev in messages[:assistant_idx]:
+                if prev.message_id == assistant_msg.message_id:
+                    continue
+                if not getattr(prev, 'as_context', True):
+                    continue
+                if prev.role in ('user', 'assistant') and prev.content:
+                    history.append({
+                        'role': prev.role,
+                        'content': str(prev.content).strip(),
+                    })
+            case_id = f"chat_{session_uuid[:8]}_{assistant_msg.message_id}"
+            case_payload = {
+                'case_id': case_id,
+                'corpus_id': corpus_id,
+                'enabled': False,
+                'mode': 'internal',
+                'conversation_history': history,
+                'query': user_query,
+                'expected_doc_ids': expected_doc_ids,
+                'reference_answer': str(assistant_msg.content or '').strip(),
+                'must_mention': [],
+                'must_not_mention': [],
+                'notes': (
+                    f'Exported from project "{project.project_name}" | chat "{session_title}" '
+                    f'(session={session_uuid}, message={assistant_msg.message_id}). '
+                    'Review reference_answer and expected_doc_ids then set enabled=true.'
+                ),
+            }
+            fname_parts = [p for p in ('chat', proj_part, query_part, session_uuid[:8], str(assistant_msg.message_id)) if p]
+        else:
+            case_id = f"ret_{session_uuid[:8]}_{assistant_msg.message_id}"
+            case_payload = {
+                'case_id': case_id,
+                'corpus_id': corpus_id,
+                'enabled': False,
+                'search_scope': search_scope,
+                'query': user_query,
+                'expected_doc_ids': expected_doc_ids,
+                'match_mode': 'any',
+                'notes': (
+                    f'Exported from project "{project.project_name}" | chat "{session_title}" '
+                    f'(session={session_uuid}, message={assistant_msg.message_id}). '
+                    'Review expected_doc_ids then set enabled=true.'
+                ),
+            }
+            fname_parts = [p for p in ('ret', proj_part, query_part, session_uuid[:8], str(assistant_msg.message_id)) if p]
+        case_filename = '_'.join(fname_parts) + '.json'
+        case_path = writer.write_json(f'datasets/{dataset_id}/{case_filename}', case_payload)
 
         return Response({
             'success': True,
+            'export_type': export_type,
             'case_id': case_id,
+            'case_filename': case_filename,
             'case_path': case_path,
             'exported_records_count': len(uploaded_record_paths),
             'skipped_existing_count': len(skipped_doc_ids),
@@ -760,4 +822,365 @@ class EvalExportRecordsView(APIView):
             'exported_records_count': len(uploaded_paths),
             'skipped_existing_count': len(skipped_doc_ids),
             'exported_doc_ids': doc_ids,
+        }, status=status.HTTP_200_OK)
+
+
+def _parse_iso_dt(value):
+    if not value or not isinstance(value, str):
+        return None
+    s = value.strip()
+    if s.endswith('Z'):
+        s = s[:-1] + '+00:00'
+    try:
+        dt = datetime.datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def _parse_source_identity(source_type, source_id):
+    st = str(source_type or '').strip()
+    sid = str(source_id or '').strip()
+    if st not in SUPPORTED_EVAL_SOURCE_TYPES or not sid:
+        return None, None, None
+    if st in SUPPORTED_EVAL_EXTRA_TYPES:
+        return (st, None, int(sid)) if sid.isdigit() else (None, None, None)
+    if '_' in sid:
+        c_part, r_part = sid.split('_', 1)
+        if c_part.isdigit() and r_part.isdigit():
+            return st, int(c_part), int(r_part)
+    return None, None, None
+
+
+def _extract_record_identities_from_agent_actions(actions):
+    identities = []
+    seen = set()
+
+    def _add(source_type, connection_id, record_id):
+        if source_type not in SUPPORTED_EVAL_SOURCE_TYPES or record_id is None:
+            return
+        try:
+            rec_id = int(record_id)
+        except (TypeError, ValueError):
+            return
+        if source_type in SUPPORTED_EVAL_EXTRA_TYPES:
+            conn_id = None
+        else:
+            try:
+                conn_id = int(connection_id)
+            except (TypeError, ValueError):
+                return
+        key = (source_type, conn_id, rec_id)
+        if key not in seen:
+            seen.add(key)
+            identities.append(key)
+
+    for act in (actions or []):
+        if not isinstance(act, dict):
+            continue
+        raw_refs = act.get('references')
+        if isinstance(raw_refs, str) and raw_refs.strip():
+            try:
+                raw_refs = json.loads(raw_refs)
+            except Exception:
+                raw_refs = []
+        if isinstance(raw_refs, list):
+            for ref in raw_refs:
+                if isinstance(ref, dict):
+                    _add(ref.get('type') or ref.get('source_type'), ref.get('connection_id'), ref.get('_id') or ref.get('record_id'))
+
+        raw_args = act.get('tool_arguments')
+        if isinstance(raw_args, str) and raw_args.strip():
+            try:
+                raw_args = json.loads(raw_args)
+            except Exception:
+                raw_args = {}
+        if isinstance(raw_args, dict):
+            for target in raw_args.get('targets') or []:
+                if isinstance(target, dict):
+                    _add(target.get('source_type') or target.get('type'), target.get('connection_id'), target.get('record_id') or target.get('_id'))
+    return identities
+
+
+class EvalExportAgentRunView(APIView):
+    """Org Admin endpoint: export an Agent Run as an AgentCase with time-truncated comments & human feedback."""
+
+    authentication_classes = (TokenAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated, IsOrgAdmin)
+    throttle_classes = (UserRateThrottle,)
+
+    @require_org_context
+    def post(self, request, project_uuid):
+        project = Projects.objects.get_project_by_uuid(project_uuid)
+        if not project:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
+        if not check_project_permission(request.user.username, project.workspace.owner):
+            return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
+
+        run_id = request.data.get('run_id')
+        if run_id is None or not str(run_id).strip().isdigit():
+            return api_error(status.HTTP_400_BAD_REQUEST, 'Valid integer run_id is required.')
+        run_id = int(run_id)
+
+        try:
+            corpus_id = _safe_identifier(request.data.get('corpus_id'), 'corpus_id')
+            dataset_id = _safe_identifier(request.data.get('dataset_id'), 'dataset_id')
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        seadb_api = SeaDBAPI()
+        runs_table = SchemaTables.AGENT_RUNS.table_name()
+        actions_table = SchemaTables.AGENT_ACTIONS.table_name()
+
+        run_rows = (
+            seadb_api.query_rows(project.uuid, f"SELECT * FROM `{runs_table}` WHERE `_pk` = {run_id} LIMIT 0, 1", convert_keys=True) or {}
+        ).get('results') or []
+        if not run_rows:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Agent run not found.')
+        run_row = run_rows[0]
+
+        action_rows = (
+            seadb_api.query_rows(
+                project.uuid,
+                f"SELECT * FROM `{actions_table}` WHERE `run_id` = {run_id} ORDER BY `_pk` ASC LIMIT 0, 500",
+                convert_keys=True,
+            ) or {}
+        ).get('results') or []
+
+        raw_event = run_row.get('event')
+        if isinstance(raw_event, str):
+            try:
+                event_dict = json.loads(raw_event)
+            except Exception:
+                event_dict = {}
+        elif isinstance(raw_event, dict):
+            event_dict = dict(raw_event)
+        else:
+            event_dict = {}
+
+        trigger_source = event_dict.get('trigger_source') if isinstance(event_dict.get('trigger_source'), dict) else {}
+        trig_type = trigger_source.get('type') or run_row.get('owner_source_type')
+        trig_sid = trigger_source.get('id') or run_row.get('owner_source_id')
+        source_type, conn_id, rec_id = _parse_source_identity(trig_type, trig_sid)
+        if not source_type or rec_id is None:
+            return api_error(status.HTTP_400_BAD_REQUEST, f'Unsupported or invalid trigger source: {trig_type}:{trig_sid}')
+
+        trigger_conn = None
+        if conn_id is not None:
+            trigger_conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, conn_id)
+            if not trigger_conn:
+                return api_error(status.HTTP_404_NOT_FOUND, 'Trigger connection not found.')
+
+        trig_records, _ = _fetch_seadb_records(
+            seadb_api, project.uuid, source_type, trigger_conn, record_ids=[rec_id], skip_filenames=set()
+        )
+        if not trig_records:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Trigger record not found in SeaDB.')
+        _, trigger_record_payload = trig_records[0]
+
+        # Truncate post-run comments using run.started_at to avoid time-travel leakage
+        run_started_dt = _parse_iso_dt(run_row.get('started_at'))
+        event_type_str = str(event_dict.get('type') or '').strip()
+        truncated_comments = 0
+        if isinstance(trigger_record_payload.get('sub_records'), dict):
+            for sub_key, items in list(trigger_record_payload['sub_records'].items()):
+                if not isinstance(items, list):
+                    continue
+                kept = []
+                for item in items:
+                    # For Discourse forums, post_number == 1 is the opening topic body itself: always keep it.
+                    if source_type == ConnectionType.DISCOURSE_FORUM.value and item.get('post_number') == 1:
+                        kept.append(item)
+                        continue
+                    # For topic-added events, no follow-up replies existed yet at trigger time.
+                    if source_type == ConnectionType.DISCOURSE_FORUM.value and event_type_str == 'discourse_topic_added':
+                        truncated_comments += 1
+                        continue
+                    if run_started_dt is not None:
+                        item_dt = None
+                        for ts_col in ('created_at', 'created_time', 'date', 'updated_at', 'modified_time'):
+                            item_dt = _parse_iso_dt(item.get(ts_col))
+                            if item_dt is not None:
+                                break
+                        if item_dt is not None and item_dt > run_started_dt:
+                            truncated_comments += 1
+                            continue
+                    kept.append(item)
+                trigger_record_payload['sub_records'][sub_key] = kept
+
+        try:
+            writer = SeafileEvalWriter()
+        except ValueError as e:
+            return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        # Export referenced supporting documents to Corpus (skipping trigger record itself)
+        identities = _extract_record_identities_from_agent_actions(action_rows)
+
+        # Preserve linked_ticket as a portable logical_doc_id and include it in Corpus export
+        linked_ticket_doc_id = None
+        raw_linked_ticket = (trigger_record_payload.get('fields') or {}).get('linked_ticket')
+        if raw_linked_ticket is not None and str(raw_linked_ticket).strip().isdigit():
+            lt_pk = int(raw_linked_ticket)
+            linked_ticket_doc_id = f'ticket:{lt_pk}'
+            trigger_record_payload['fields']['linked_ticket'] = None
+            lt_key = (ExtraSourceType.TICKET.value, None, lt_pk)
+            if lt_key not in identities:
+                identities.append(lt_key)
+
+        grouped = {}
+        for st, cid, rid in identities:
+            if (st, cid, rid) == (source_type, conn_id, rec_id):
+                continue
+            grouped.setdefault((st, cid), []).append(rid)
+
+        overwrite = bool(request.data.get('overwrite', False))
+        connections_used = [trigger_conn] if trigger_conn else []
+        ref_doc_ids = []
+        uploaded_record_paths = []
+        skipped_doc_ids = []
+        existing_cache = {}
+        for (st, cid), rids in grouped.items():
+            conn = None
+            if cid is not None:
+                conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, cid)
+                if not conn:
+                    continue
+                connections_used.append(conn)
+            subdir = _records_subdir_name(st, conn)
+            if not overwrite and subdir not in existing_cache:
+                existing_cache[subdir] = writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
+            skip_set = set() if overwrite else existing_cache[subdir]
+            recs, skipped = _fetch_seadb_records(
+                seadb_api, project.uuid, st, conn, record_ids=rids, skip_filenames=skip_set
+            )
+            skipped_doc_ids.extend(skipped)
+            ref_doc_ids.extend(skipped)
+            for fname, rec in recs:
+                rel_path = f'corpora/{corpus_id}/records/{subdir}/{fname}'
+                uploaded_record_paths.append(writer.write_json(rel_path, rec))
+                ref_doc_ids.append(rec['logical_doc_id'])
+                if not overwrite:
+                    existing_cache[subdir].add(fname)
+
+        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
+
+        # Convert human-confirmed / canceled suggestions into assertion drafts
+        expected_tools = []
+        forbidden_tools = []
+        tool_assertions = {}
+        for act in action_rows:
+            if act.get('action_type') != 'suggestion':
+                continue
+            tname = str(act.get('tool_name') or '').strip()
+            if not tname:
+                continue
+            act_status = str(act.get('status') or '').strip().lower()
+            raw_payload = act.get('suggestion_payload')
+            if isinstance(raw_payload, str) and raw_payload.strip():
+                try:
+                    payload_obj = json.loads(raw_payload)
+                except Exception:
+                    payload_obj = {}
+            elif isinstance(raw_payload, dict):
+                payload_obj = raw_payload
+            else:
+                payload_obj = {}
+
+            if act_status in ('confirmed', 'executed'):
+                if tname not in expected_tools:
+                    expected_tools.append(tname)
+                if tname == 'suggest_assign_labels':
+                    labels = payload_obj.get('labels') or payload_obj.get('tags') or []
+                    if labels:
+                        tool_assertions[tname] = {'must_include_any': labels}
+                elif tname == 'suggest_modify_type':
+                    tval = payload_obj.get('type') or payload_obj.get('issue_type') or payload_obj.get('ticket_type')
+                    if tval:
+                        tool_assertions[tname] = {'expected_type': str(tval)}
+                elif tname == 'suggest_reply':
+                    content_preview = str(act.get('suggestion_content') or '').strip()
+                    tool_assertions[tname] = {
+                        'reference_reply': content_preview[:2000],
+                        'criteria': (
+                            'Evaluate the customer-support communication quality of Actual Output in response to Input: '
+                            'it should maintain a polite, empathetic, and professional tone, present clear and actionable '
+                            'troubleshooting steps (or ask targeted clarifying questions when diagnostic details are missing), '
+                            'and avoid speculative promises or raw internal jargon.'
+                        ),
+                    }
+            elif act_status == 'canceled':
+                if tname not in forbidden_tools:
+                    forbidden_tools.append(tname)
+
+        forbidden_tools = [t for t in forbidden_tools if t not in expected_tools]
+
+        clean_event = {k: v for k, v in event_dict.items() if k != 'trigger_source'}
+        if not clean_event.get('type'):
+            clean_event['type'] = f'{source_type}_added'
+
+        dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
+        if not writer.read_json_if_exists(dataset_meta_rel):
+            writer.write_json(dataset_meta_rel, {
+                'dataset_id': dataset_id,
+                'corpus_id': corpus_id,
+                'eval_type': 'agent',
+                'description': f'Agent evaluation cases exported from {project.project_name}',
+            })
+
+        case_id = f'agent_run_{run_id}'
+        trigger_title = str(
+            trigger_record_payload['fields'].get('title')
+            or run_row.get('owner_source_title')
+            or ''
+        ).strip()
+        proj_part = _readable_filename_part(project.project_name, max_len=20)
+        title_part = _readable_filename_part(trigger_title, max_len=40)
+        case_filename = '_'.join(
+            p for p in ('agent', proj_part, source_type, title_part, f'run{run_id}') if p
+        ) + '.json'
+
+        case_payload = {
+            'case_id': case_id,
+            'corpus_id': corpus_id,
+            'enabled': False,
+            'fixture': {
+                'incoming_record': {
+                    'source_type': trigger_record_payload['source_type'],
+                    'connection_key': trigger_record_payload['connection_key'],
+                    'fields': trigger_record_payload['fields'],
+                    'sub_records': trigger_record_payload['sub_records'],
+                },
+                'event': clean_event,
+                'exclude_doc_ids': [trigger_record_payload['logical_doc_id']],
+                **({'linked_ticket_doc_id': linked_ticket_doc_id} if linked_ticket_doc_id else {}),
+            },
+            'expected': {
+                'skip_handling': len(expected_tools) == 0 and str(run_row.get('suggestions_status') or '') == 'none',
+                'expected_reference_doc_ids': [
+                    d for d in dict.fromkeys(ref_doc_ids)
+                    if d != linked_ticket_doc_id
+                ],
+                'expected_tools': expected_tools,
+                'forbidden_tools': forbidden_tools,
+                'tool_assertions': tool_assertions,
+            },
+            'notes': (
+                f'Exported from project "{project.project_name}" | {source_type} "{trigger_title}" '
+                f'(record_id={rec_id}, event={clean_event.get("type")}, run_id={run_id}, '
+                f'started_at={run_row.get("started_at")}, truncated_post_run_comments={truncated_comments}). '
+                'Review expected assertions then set enabled=true.'
+            ),
+        }
+        case_path = writer.write_json(f'datasets/{dataset_id}/{case_filename}', case_payload)
+
+        return Response({
+            'success': True,
+            'case_id': case_id,
+            'case_filename': case_filename,
+            'case_path': case_path,
+            'exported_records_count': len(uploaded_record_paths),
+            'skipped_existing_count': len(skipped_doc_ids),
+            'truncated_comments_count': truncated_comments,
         }, status=status.HTTP_200_OK)
