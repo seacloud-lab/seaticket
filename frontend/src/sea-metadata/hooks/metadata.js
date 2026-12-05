@@ -81,14 +81,15 @@ export const MetadataProvider = forwardRef(({
     if (!store?.data) return;
     setLoading(true);
     setErrorMessage('');
-    store.recalculate().then(() => {
+    store.recalculateView().then(() => {
       if (storeRef.current !== store) return;
       setMetadata(store.data);
-      setLoading(false);
     }).catch(error => {
       if (storeRef.current !== store) return;
       const errorMsg = Utils.getErrorMsg(error);
       setErrorMessage(errorMsg);
+    }).finally(() => {
+      if (storeRef.current !== store) return;
       setLoading(false);
     });
   }, []);
@@ -480,6 +481,7 @@ export const MetadataProvider = forwardRef(({
         errorMessage,
         metadata,
         store: storeRef.current,
+        recalculateData,
         modifySettings,
         modifyFilters,
         modifySorts,

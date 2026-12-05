@@ -439,6 +439,10 @@ msgstr "加载中……"
 msgid "Retry"
 msgstr "重试"
 
+#: frontend/src/sea-metadata/view/index.js
+msgid "Some results could not be loaded. The list may be incomplete."
+msgstr "部分结果加载失败，当前列表可能不完整。"
+
 #: frontend/src/components/dialog/common-operation-confirmation-dialog.js:51
 #: frontend/src/home/dialog/leave-group-dialog.js:31
 #: frontend/src/portal/password-panel.js:92
@@ -2249,6 +2253,19 @@ msgstr "你好 👋，有什么可以帮你的？"
 #: frontend/src/portal/main-panel/index.js:83
 msgid "Team emails"
 msgstr "团队邮件"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing status"
+msgstr "处理状态"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing"
+msgstr "处理中"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+#: frontend/src/portal/main-panel/team-emails/processing-status-formatter.js
+msgid "Status temporarily unavailable"
+msgstr "状态暂不可用"
 
 #: frontend/src/portal/main-panel/knowledge-base/constants.js:19
 #: frontend/src/portal/main-panel/submit-issue.js:181
