@@ -69,7 +69,7 @@ def _sanitize_slug(text, max_len=120):
     if not cleaned:
         cleaned = 'item'
     if len(cleaned) > max_len:
-        digest = hashlib.sha1(str(text).encode('utf-8')).hexdigest()[:8]
+        digest = hashlib.sha256(str(text).encode('utf-8')).hexdigest()[:8]
         cleaned = f'{cleaned[:max_len - 9]}_{digest}'
     return cleaned
 
@@ -265,7 +265,7 @@ def _build_logical_doc_id(source_type, row, connection=None):
         topic_id = row.get('topic_id') or pk
         return f'discourse_forum:{topic_id}'
     if source_type == ConnectionType.EMAIL.value:
-        title_hash = hashlib.sha1(f"{row.get('title', '')}:{pk}".encode('utf-8')).hexdigest()[:10]
+        title_hash = hashlib.sha256(f"{row.get('title', '')}:{pk}".encode('utf-8')).hexdigest()[:10]
         return f'email:thread_{pk}_{title_hash}'
     if source_type == ConnectionType.GENERAL_TASK.value:
         task_id = str(row.get('source_task_id') or '').strip()
