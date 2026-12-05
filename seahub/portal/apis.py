@@ -70,7 +70,8 @@ from seahub.avatar.settings import AVATAR_MAX_SIZE
 from seahub.portal.chat.utils import get_portal_chat_settings
 
 from seahub.portal.portal_utils import get_portal_issue, get_portal_issue_comments, get_portal_issue_comment_by_pk, get_portal_issues, \
-    send_portal_issue_update_msg, send_portal_issue_data_update_msg, check_portal_issue_comment_creation_interval
+    send_portal_issue_update_msg, send_portal_issue_data_update_msg, check_portal_issue_comment_creation_interval, \
+    send_portal_issue_reply_notification
 
 from seahub.seadb_models.models import SchemaTables
 from seahub.settings import LOGIN_REMEMBER_DAYS
@@ -1641,6 +1642,7 @@ class PortalIssueCommentsView(APIView):
                 'new_value': row,
             },
         )
+        send_portal_issue_reply_notification(project, issue, username)
         return Response({'comment': row}, status=status.HTTP_201_CREATED)
 
 
@@ -2091,6 +2093,7 @@ class PortalSettingsView(APIView):
             'daily_chat_credit_limit': chat_settings['daily_chat_credit_limit'],
             'portal_home_settings': portal_home_settings,
             'enable_send_email': enable_send_email,
+            'enable_issue_reply_email': bool(portal_settings.get('enable_issue_reply_email', True)),
             'welcome_email_subject': welcome_email_subject,
             'welcome_email_content': welcome_email_content,
         })
@@ -2126,6 +2129,7 @@ class PortalSettingsView(APIView):
         portal_home_settings = request.data.get('portal_home_settings')
         chat_allowed_sources = request.data.get('chat_allowed_sources')
         raw_enable_send_email = request.data.get('enable_send_email')
+        raw_enable_issue_reply_email = request.data.get('enable_issue_reply_email')
         welcome_email_subject = request.data.get('welcome_email_subject')
         welcome_email_content = request.data.get('welcome_email_content')
 
@@ -2133,6 +2137,7 @@ class PortalSettingsView(APIView):
             'allow_anonymous': raw_allow_anonymous,
             'enable_password_protection': raw_enable_password_protection,
             'enable_send_email': raw_enable_send_email,
+            'enable_issue_reply_email': raw_enable_issue_reply_email,
         }
         bool_updates = {}
         try:

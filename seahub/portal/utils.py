@@ -204,6 +204,7 @@ def get_portal_settings(project):
         'portal_theme_color': portal_theme_color or '#ff8000',
         'portal_home_settings': portal_home_settings,
         'enable_send_email': bool(enable_send_email),
+        'enable_issue_reply_email': bool(portal_settings.get('enable_issue_reply_email', True)),
         'welcome_email_subject': portal_settings.get('welcome_email_subject') or PORTAL_WELCOME_EMAIL_SUBJECT,
         'welcome_email_content': portal_settings.get('welcome_email_content') or PORTAL_WELCOME_EMAIL_CONTENT,
     }

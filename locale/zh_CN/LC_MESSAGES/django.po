@@ -1506,6 +1506,19 @@ msgstr "该代码有效期为10分钟。"
 msgid "%(inviter_name)s invited you to the support portal. Please click the link below to start:"
 msgstr "%(inviter_name)s 邀请你加入支持门户。请点击下方链接开始："
 
+#: seahub/portal/portal_utils.py:196
+#: seahub/templates/portal/issue_reply_email.html:6
+msgid "Your issue has a new reply"
+msgstr "你提交的问题有新回复"
+
+#: seahub/templates/portal/issue_reply_email.html:8
+msgid "Sign in to the portal and open My Issues to read the reply."
+msgstr "登录门户后，打开「我的问题」查看回复。"
+
+#: seahub/templates/portal/issue_reply_email.html:12
+msgid "View issue"
+msgstr "查看问题"
+
 #: seahub/templates/portal_login.html:4
 msgid "Portal Login"
 msgstr "门户登录"

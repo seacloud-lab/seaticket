@@ -1512,6 +1512,19 @@ msgstr "Le code est valide pendant 10 minutes."
 msgid "%(inviter_name)s invited you to the support portal. Please click the link below to start:"
 msgstr "%(inviter_name)s vous a invité sur le portail d'assistance. Veuillez cliquer sur le lien ci-dessous pour commencer :"
 
+#: seahub/portal/portal_utils.py:196
+#: seahub/templates/portal/issue_reply_email.html:6
+msgid "Your issue has a new reply"
+msgstr "Votre demande a reçu une nouvelle réponse"
+
+#: seahub/templates/portal/issue_reply_email.html:8
+msgid "Sign in to the portal and open My Issues to read the reply."
+msgstr "Connectez-vous au portail et ouvrez « Mes demandes » pour lire la réponse."
+
+#: seahub/templates/portal/issue_reply_email.html:12
+msgid "View issue"
+msgstr "Voir la demande"
+
 #: seahub/templates/portal_login.html:4
 msgid "Portal Login"
 msgstr "Connexion au portail"

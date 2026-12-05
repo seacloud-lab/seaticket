@@ -5867,6 +5867,10 @@ msgstr ""
 msgid "Email notifications"
 msgstr ""
 
+#: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:50
+msgid "Send issue reply emails"
+msgstr ""
+
 #: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:35
 msgid "Automatically send a welcome email when a user is added to the portal"
 msgstr ""
