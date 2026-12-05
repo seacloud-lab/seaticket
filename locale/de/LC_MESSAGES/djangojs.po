@@ -439,6 +439,10 @@ msgstr "Wird geladen..."
 msgid "Retry"
 msgstr "Wiederholen"
 
+#: frontend/src/sea-metadata/view/index.js
+msgid "Some results could not be loaded. The list may be incomplete."
+msgstr "Einige Ergebnisse konnten nicht geladen werden. Die Liste ist möglicherweise unvollständig."
+
 #: frontend/src/components/dialog/common-operation-confirmation-dialog.js:51
 #: frontend/src/home/dialog/leave-group-dialog.js:31
 #: frontend/src/portal/password-panel.js:92
@@ -2249,6 +2253,19 @@ msgstr "Hallo 👋, wie können wir helfen?"
 #: frontend/src/portal/main-panel/index.js:83
 msgid "Team emails"
 msgstr "Team-E-Mails"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing status"
+msgstr "Bearbeitungsstatus"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing"
+msgstr "In Bearbeitung"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+#: frontend/src/portal/main-panel/team-emails/processing-status-formatter.js
+msgid "Status temporarily unavailable"
+msgstr "Status vorübergehend nicht verfügbar"
 
 #: frontend/src/portal/main-panel/knowledge-base/constants.js:19
 #: frontend/src/portal/main-panel/submit-issue.js:181

@@ -931,11 +931,13 @@ class TestPortalCustomerIssueAccess:
 
         def query_rows(_project_uuid, sql, params=None, **_kwargs):
             if 'FROM `agent_runs`' in sql:
-                assert params == ['email', f'{connection.id}_11']
+                assert params == [f'{connection.id}_11', 'email']
                 return {'results': [{
                     'owner_source_id': f'{connection.id}_11',
+                    'owner_source_type': 'email',
                     'status': 'completed',
-                    'latest_run_id': 1,
+                    'suggestions_status': 'none',
+                    'bucket_size': 1,
                 }]}
             if 'SELECT `thread_id`, `email_from`, `modified_time`' in sql:
                 return {'results': [{
@@ -991,15 +993,22 @@ class TestPortalCustomerIssueAccess:
         assert 'ticket.`assignees` AS' not in sql
         assert 'ticket.`due_date` AS' not in sql
 
-    @pytest.mark.parametrize('run_status, run_query_error, expected_statuses', [
-        ('completed', None, ['unprocessed', 'processed']),
-        ('failed', None, ['unprocessed', 'unprocessed']),
-        (None, None, ['unprocessed', 'unprocessed']),
-        pytest.param(None, ConnectionError('no such table: agent_runs'), ['unavailable', 'unavailable'], id='missing-run-table'),
-        pytest.param(None, ReadTimeout('Run query timed out'), ['unavailable', 'unavailable'], id='run-query-timeout'),
+    @pytest.mark.parametrize('run_status, suggestions_status, run_query_error, expected_statuses', [
+        ('completed', 'none', None, ['unprocessed', 'processed']),
+        ('completed', 'pending', None, ['unprocessed', 'unprocessed']),
+        ('failed', 'failed', None, ['unprocessed', 'processed']),
+        (None, 'none', None, ['unprocessed', 'unprocessed']),
+        pytest.param(
+            None, 'none', ConnectionError('no such table: agent_runs'),
+            ['unavailable', 'unavailable'], id='missing-run-table',
+        ),
+        pytest.param(
+            None, 'none', ReadTimeout('Run query timed out'),
+            ['unavailable', 'unavailable'], id='run-query-timeout',
+        ),
     ])
     def test_team_emails_loads_participants_and_statuses_only_for_page(
-        self, factory, real_project, run_status, run_query_error, expected_statuses,
+        self, factory, real_project, run_status, suggestions_status, run_query_error, expected_statuses,
     ):
         customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')
         member = self._create_external_member(real_project, customer)
@@ -1026,12 +1035,14 @@ class TestPortalCustomerIssueAccess:
             if 'FROM `agent_runs`' in sql:
                 if run_query_error is not None:
                     raise run_query_error
-                if run_status is None:
+                if run_status is None or 'bucket_size' not in sql:
                     return {'results': []}
                 return {'results': [{
                     'owner_source_id': f'{connections[1].id}_11',
+                    'owner_source_type': 'email',
                     'status': run_status,
-                    'latest_run_id': 1,
+                    'suggestions_status': suggestions_status,
+                    'bucket_size': 1,
                 }]}
             for index, connection in enumerate(connections):
                 if f'FROM `email_thread_{connection.id}` AS email_thread' in sql:
@@ -1061,7 +1072,9 @@ class TestPortalCustomerIssueAccess:
         assert response.data['has_more'] is True
         assert participant_thread_ids == {connections[0].id: [12], connections[1].id: [11]}
         run_query = next(call for call in seadb_api.query_rows.call_args_list if 'FROM `agent_runs`' in call.args[1])
-        assert run_query.kwargs['params'] == ['email', f'{connections[0].id}_12', f'{connections[1].id}_11']
+        assert run_query.kwargs['params'] == [
+            f'{connections[0].id}_12', 'email', f'{connections[1].id}_11', 'email',
+        ]
         assert [record['processing_status'] for record in response.data['records']] == expected_statuses
         assert [
             (record['connection_id'], record['_pk'], record['participants'])

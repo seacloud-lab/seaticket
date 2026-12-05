@@ -439,6 +439,10 @@ msgstr "Chargement..."
 msgid "Retry"
 msgstr "Réessayer"
 
+#: frontend/src/sea-metadata/view/index.js
+msgid "Some results could not be loaded. The list may be incomplete."
+msgstr "Certains résultats n'ont pas pu être chargés. La liste peut être incomplète."
+
 #: frontend/src/components/dialog/common-operation-confirmation-dialog.js:51
 #: frontend/src/home/dialog/leave-group-dialog.js:31
 #: frontend/src/portal/password-panel.js:92
@@ -2249,6 +2253,19 @@ msgstr "Salut 👋, comment pouvons-nous vous aider ?"
 #: frontend/src/portal/main-panel/index.js:83
 msgid "Team emails"
 msgstr "Emails de l'équipe"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing status"
+msgstr "État du traitement"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+msgid "Processing"
+msgstr "En cours de traitement"
+
+#: frontend/src/portal/main-panel/team-emails/constants.js
+#: frontend/src/portal/main-panel/team-emails/processing-status-formatter.js
+msgid "Status temporarily unavailable"
+msgstr "État temporairement indisponible"
 
 #: frontend/src/portal/main-panel/knowledge-base/constants.js:19
 #: frontend/src/portal/main-panel/submit-issue.js:181

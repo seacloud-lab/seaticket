@@ -338,16 +338,19 @@ def test_query_run_status_counts_buckets_incomplete_runs_first():
     ])
 
     assert counts[('42', 'ticket')] == {
+        'num_of_runs': 5,
         'incomplete_runs': 2,
         'open_suggestion_runs': 0,
         'resolved_runs': 3,
     }
 
 
-def test_portal_email_processing_status_uses_only_the_latest_email_run(limited_seadb):
+def test_portal_email_processing_status_matches_agent_log_rule(limited_seadb):
     api, connection = limited_seadb
     runs_table = SchemaTables.AGENT_RUNS.table_name()
+    actions_table = SchemaTables.AGENT_ACTIONS.table_name()
     connection.execute(f'DELETE FROM `{runs_table}`')
+    connection.execute(f'DELETE FROM `{actions_table}`')
     connection.executemany(
         f'INSERT INTO `{runs_table}` '
         '(`_pk`, `owner_source_id`, `owner_source_type`, `status`, `suggestions_status`) '
@@ -365,19 +368,29 @@ def test_portal_email_processing_status_uses_only_the_latest_email_run(limited_s
             (10, '3_9', 'email', 'running', 'none'),
         ],
     )
+    # A failed run's stored suggestions_status is a placeholder; its actions decide.
+    connection.execute(
+        f'INSERT INTO `{actions_table}` (`_pk`, `run_id`, `status`, `action_type`) '
+        'VALUES (?, ?, ?, ?)',
+        [1, 5, 'pending', 'suggestion'],
+    )
     statuses = get_portal_email_processing_statuses(api, 'project-1', [
         '2_9', '3_9', '2_10', '2_11', '2_12', '2_13', '2_14',
     ])
     assert statuses == {
         '2_9': 'processed',
         '3_9': 'unprocessed',
-        '2_10': 'processed',
-        '2_11': 'unprocessed',
-        '2_12': 'processed',
+        '2_10': 'unprocessed',
+        '2_11': 'processed',
+        '2_12': 'unprocessed',
         '2_13': 'unprocessed',
         '2_14': 'unprocessed',
     }
-    assert api.query_rows.call_count == 1
+    assert api.query_rows.call_count == 3
+    failed_run_query = api.query_rows.call_args_list[1]
+    owner_filter = '(`owner_source_id` = ? AND `owner_source_type` = ?)'
+    assert f"AND ({owner_filter} OR {owner_filter})" in failed_run_query.args[1]
+    assert failed_run_query.kwargs['params'] == ['2_11', 'email', '2_12', 'email']
     assert api.update_rows.call_count == 0
 
 
@@ -390,16 +403,26 @@ def test_portal_email_processing_status_queries_1000_emails_in_one_batch():
 
     assert statuses == dict.fromkeys(source_ids, 'unprocessed')
     api.query_rows.assert_called_once()
-    assert api.query_rows.call_args.kwargs['params'] == ['email', *source_ids]
+    owner_filter = '(`owner_source_id` = ? AND `owner_source_type` = ?)'
+    assert ' OR '.join([owner_filter] * 1000) in api.query_rows.call_args.args[1]
+    assert api.query_rows.call_args.kwargs['params'] == [
+        param for source_id in source_ids for param in (source_id, 'email')
+    ]
 
 
 def test_portal_email_processing_status_keeps_successful_batches_on_timeout():
     source_ids = [f'2_{thread_id}' for thread_id in range(1, 2002)]
     api = Mock()
     api.query_rows.side_effect = [
-        {'results': [{'owner_source_id': source_ids[0], 'status': 'completed', 'latest_run_id': 1}]},
+        {'results': [{
+            'owner_source_id': source_ids[0], 'owner_source_type': 'email',
+            'status': 'completed', 'suggestions_status': 'none', 'bucket_size': 1,
+        }]},
         ReadTimeout('Run query timed out'),
-        {'results': [{'owner_source_id': source_ids[-1], 'status': 'completed', 'latest_run_id': 2}]},
+        {'results': [{
+            'owner_source_id': source_ids[-1], 'owner_source_type': 'email',
+            'status': 'completed', 'suggestions_status': 'none', 'bucket_size': 1,
+        }]},
     ]
 
     statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
@@ -408,9 +431,8 @@ def test_portal_email_processing_status_keeps_successful_batches_on_timeout():
         ['processed'] + ['unprocessed'] * 999 + ['unavailable'] * 1000 + ['processed']
     )
     assert [call.kwargs['params'] for call in api.query_rows.call_args_list] == [
-        ['email', *source_ids[:1000]],
-        ['email', *source_ids[1000:2000]],
-        ['email', *source_ids[2000:]],
+        [param for source_id in batch for param in (source_id, 'email')]
+        for batch in (source_ids[:1000], source_ids[1000:2000], source_ids[2000:])
     ]
 
 
