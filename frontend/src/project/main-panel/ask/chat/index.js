@@ -550,6 +550,7 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
               <ChatHistory
                 key={`chat-${chatIndex}-${chat._id || ''}`}
                 chat={chat}
+                sessionId={sessionId}
                 settings={settings}
                 projectUuid={projectUuid}
                 projectName={projectName}

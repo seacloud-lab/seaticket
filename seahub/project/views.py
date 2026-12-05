@@ -103,6 +103,7 @@ def project_view(request, workspace_id, project_name, children_id = '', record_i
         'media_url': MEDIA_URL,
         'icon': json.dumps(icon),
         'settings': project_settings,
+        'is_org_staff': bool(getattr(getattr(request.user, 'org', None), 'is_staff', False)),
         'is_project_admin': is_project_admin,
         'enable_general_task': ENABLE_GENERAL_TASK,
         'enable_portal_domain': django_settings.ENABLE_PORTAL_DOMAIN,
