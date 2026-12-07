@@ -273,6 +273,8 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
       newChatHistories[newChatHistories.length - 1]._id = userMessageId;
       newChatHistories.push(new ChatMessage({
         _id: aiReplyMessageId,
+        dbId: aiReplyMessageId,
+        messageId: data.message_id || '',
         message: newChatData,
         type: CHAT_MESSAGE_TYPE.GROUP
       }));
@@ -331,6 +333,8 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
         }
         _chatHistories.push(new ChatMessage({
           _id: _message_id_prefix + aiReplyMessageId,
+          dbId: aiReplyMessageId,
+          messageId: _data.message_id || '',
           message: newChatData,
           type: CHAT_MESSAGE_TYPE.GROUP
         }));

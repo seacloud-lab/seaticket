@@ -88,6 +88,8 @@ const Main = forwardRef(({
 
       newChatHistories.push(new ChatMessage({
         id: ai_reply_message_id,
+        dbId: ai_reply_message_id,
+        messageId: others.message_id || '',
         message: message,
         isUserSpeak: false,
       }));

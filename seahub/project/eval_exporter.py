@@ -609,8 +609,6 @@ class EvalExportChatView(APIView):
                 (m for m in reversed(assistant_msgs) if str(m.content or '').strip() == ai_reply_hint),
                 None,
             )
-        if not assistant_msg and assistant_msgs:
-            assistant_msg = assistant_msgs[-1]
         if not assistant_msg:
             return api_error(status.HTTP_404_NOT_FOUND, 'Assistant message not found.')
 
