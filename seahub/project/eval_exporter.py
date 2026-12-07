@@ -670,12 +670,26 @@ class EvalExportChatView(APIView):
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
 
+        overwrite = bool(request.data.get('overwrite', False))
+        proj_part = _readable_filename_part(project.project_name, max_len=20)
+        query_part = _readable_filename_part(user_query or getattr(session, 'session_name', ''), max_len=40)
+        session_title = str(getattr(session, 'session_name', '') or '').strip()
+        case_prefix = 'chat' if export_type == 'chat' else 'ret'
+        fname_parts = [p for p in (case_prefix, proj_part, query_part, session_uuid[:8], str(assistant_msg.message_id)) if p]
+        case_filename = '_'.join(fname_parts) + '.json'
+        case_rel = f'datasets/{dataset_id}/{case_filename}'
+        if not overwrite and writer.read_json_if_exists(case_rel) is not None:
+            return api_error(
+                status.HTTP_409_CONFLICT,
+                f'Case "{case_filename}" already exists in dataset "{dataset_id}". '
+                'Pass overwrite=true to explicitly overwrite reviewed case.',
+            )
+
         seadb_api = SeaDBAPI()
         grouped = {}
         for source_type, conn_id, rec_id in identities:
             grouped.setdefault((source_type, conn_id), []).append(rec_id)
 
-        overwrite = bool(request.data.get('overwrite', False))
         connections_used = []
         expected_doc_ids = []
         uploaded_record_paths = []
@@ -716,10 +730,6 @@ class EvalExportChatView(APIView):
                 'description': f'{export_type.capitalize()} evaluation cases exported from {project.project_name}',
             })
 
-        proj_part = _readable_filename_part(project.project_name, max_len=20)
-        query_part = _readable_filename_part(user_query or getattr(session, 'session_name', ''), max_len=40)
-        session_title = str(getattr(session, 'session_name', '') or '').strip()
-
         if export_type == 'chat':
             assistant_idx = messages.index(assistant_msg)
             history = []
@@ -751,7 +761,6 @@ class EvalExportChatView(APIView):
                     'Review reference_answer and expected_doc_ids then set enabled=true.'
                 ),
             }
-            fname_parts = [p for p in ('chat', proj_part, query_part, session_uuid[:8], str(assistant_msg.message_id)) if p]
         else:
             case_id = f"ret_{session_uuid[:8]}_{assistant_msg.message_id}"
             case_payload = {
@@ -768,9 +777,7 @@ class EvalExportChatView(APIView):
                     'Review expected_doc_ids then set enabled=true.'
                 ),
             }
-            fname_parts = [p for p in ('ret', proj_part, query_part, session_uuid[:8], str(assistant_msg.message_id)) if p]
-        case_filename = '_'.join(fname_parts) + '.json'
-        case_path = writer.write_json(f'datasets/{dataset_id}/{case_filename}', case_payload)
+        case_path = writer.write_json(case_rel, case_payload)
 
         return Response({
             'success': True,
@@ -1051,6 +1058,26 @@ class EvalExportAgentRunView(APIView):
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
 
+        overwrite = bool(request.data.get('overwrite', False))
+        case_id = f'agent_run_{run_id}'
+        trigger_title = str(
+            trigger_record_payload['fields'].get('title')
+            or run_row.get('owner_source_title')
+            or ''
+        ).strip()
+        proj_part = _readable_filename_part(project.project_name, max_len=20)
+        title_part = _readable_filename_part(trigger_title, max_len=40)
+        case_filename = '_'.join(
+            p for p in ('agent', proj_part, source_type, title_part, f'run{run_id}') if p
+        ) + '.json'
+        case_rel = f'datasets/{dataset_id}/{case_filename}'
+        if not overwrite and writer.read_json_if_exists(case_rel) is not None:
+            return api_error(
+                status.HTTP_409_CONFLICT,
+                f'Case "{case_filename}" already exists in dataset "{dataset_id}". '
+                'Pass overwrite=true to explicitly overwrite reviewed case.',
+            )
+
         # Export referenced supporting documents to Corpus (skipping trigger record itself)
         identities = _extract_record_identities_from_agent_actions(action_rows)
 
@@ -1071,7 +1098,6 @@ class EvalExportAgentRunView(APIView):
                 continue
             grouped.setdefault((st, cid), []).append(rid)
 
-        overwrite = bool(request.data.get('overwrite', False))
         connections_used = [trigger_conn] if trigger_conn else []
         ref_doc_ids = []
         uploaded_record_paths = []
@@ -1165,18 +1191,6 @@ class EvalExportAgentRunView(APIView):
                 'description': f'Agent evaluation cases exported from {project.project_name}',
             })
 
-        case_id = f'agent_run_{run_id}'
-        trigger_title = str(
-            trigger_record_payload['fields'].get('title')
-            or run_row.get('owner_source_title')
-            or ''
-        ).strip()
-        proj_part = _readable_filename_part(project.project_name, max_len=20)
-        title_part = _readable_filename_part(trigger_title, max_len=40)
-        case_filename = '_'.join(
-            p for p in ('agent', proj_part, source_type, title_part, f'run{run_id}') if p
-        ) + '.json'
-
         case_payload = {
             'case_id': case_id,
             'corpus_id': corpus_id,
@@ -1209,7 +1223,7 @@ class EvalExportAgentRunView(APIView):
                 'Review expected assertions then set enabled=true.'
             ),
         }
-        case_path = writer.write_json(f'datasets/{dataset_id}/{case_filename}', case_payload)
+        case_path = writer.write_json(case_rel, case_payload)
 
         return Response({
             'success': True,
