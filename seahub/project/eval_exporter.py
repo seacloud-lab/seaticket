@@ -392,6 +392,8 @@ def _fetch_seadb_records(
     record_ids=None,
     limit=20,
     skip_filenames=None,
+    cursor_pk=None,
+    return_scan_state=False,
 ):
     conn_id = None if source_type in SUPPORTED_EVAL_EXTRA_TYPES else connection.id
     table_name, sub_table, sub_key, fk_pair = _table_and_subtable(source_type, conn_id)
@@ -399,6 +401,11 @@ def _fetch_seadb_records(
 
     selected_rows = []
     skipped_doc_ids = []
+    scan_state = {
+        'has_more': False,
+        'scan_limit_reached': False,
+        'next_cursor_pk': None,
+    }
 
     if record_ids:
         int_ids = [int(i) for i in record_ids]
@@ -416,28 +423,45 @@ def _fetch_seadb_records(
         target_count = max(1, min(int(limit or 20), 200))
         page_size = 100
         max_scan = 2000
-        offset = 0
-        while len(selected_rows) < target_count and offset < max_scan:
+        current_cursor = cursor_pk
+        last_scanned_pk = cursor_pk
+        scanned = 0
+        exhausted = False
+        while len(selected_rows) < target_count and scanned < max_scan:
+            where = "(`deleted` = false OR `deleted` IS NULL)"
+            if current_cursor is not None:
+                where += f" AND `_pk` < {int(current_cursor)}"
             sql = (
                 f"SELECT * FROM `{table_name}` "
-                f"WHERE (`deleted` = false OR `deleted` IS NULL) "
-                f"ORDER BY `_pk` DESC LIMIT {offset}, {page_size}"
+                f"WHERE {where} "
+                f"ORDER BY `_pk` DESC LIMIT {page_size}"
             )
             page_rows = (seadb_api.query_rows(project_uuid, sql, convert_keys=True) or {}).get('results') or []
             if not page_rows:
+                exhausted = True
                 break
-            for row in page_rows:
+            stopped_mid_page = False
+            for idx, row in enumerate(page_rows):
+                scanned += 1
+                last_scanned_pk = row.get('_pk')
                 doc_id = _build_logical_doc_id(source_type, row, connection=connection)
-                fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=row.get('_pk'))
+                fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=last_scanned_pk)
                 if fname in skip_set:
                     skipped_doc_ids.append(doc_id)
                     continue
                 selected_rows.append((doc_id, fname, row))
                 if len(selected_rows) >= target_count:
+                    stopped_mid_page = idx < len(page_rows) - 1
                     break
-            if len(page_rows) < page_size:
+            current_cursor = last_scanned_pk
+            if len(page_rows) < page_size and not stopped_mid_page:
+                exhausted = True
                 break
-            offset += page_size
+        scan_state = {
+            'has_more': not exhausted,
+            'scan_limit_reached': (not exhausted) and scanned >= max_scan and len(selected_rows) < target_count,
+            'next_cursor_pk': None if exhausted else last_scanned_pk,
+        }
 
     exported = []
     for logical_doc_id, filename, row in selected_rows:
@@ -470,6 +494,8 @@ def _fetch_seadb_records(
             record_payload['ai_summary_vector'] = row['ai_summary_vector']
 
         exported.append((filename, record_payload))
+    if return_scan_state:
+        return exported, skipped_doc_ids, scan_state
     return exported, skipped_doc_ids
 
 
@@ -834,6 +860,12 @@ class EvalExportRecordsView(APIView):
         connection_id = request.data.get('connection_id')
         record_ids = request.data.get('record_ids')
         limit = request.data.get('limit', 20)
+        raw_cursor_pk = request.data.get('cursor_pk')
+        cursor_pk = None
+        if raw_cursor_pk is not None and str(raw_cursor_pk).strip() != '':
+            if not str(raw_cursor_pk).strip().isdigit():
+                return api_error(status.HTTP_400_BAD_REQUEST, 'cursor_pk must be a positive integer.')
+            cursor_pk = int(str(raw_cursor_pk).strip())
 
         conn = None
         if connection_id is not None and connection_id != '':
@@ -860,8 +892,16 @@ class EvalExportRecordsView(APIView):
         skip_set = set() if overwrite else writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
 
         seadb_api = SeaDBAPI()
-        records, skipped_doc_ids = _fetch_seadb_records(
-            seadb_api, project.uuid, source_type, conn, record_ids=record_ids, limit=limit, skip_filenames=skip_set
+        records, skipped_doc_ids, scan_state = _fetch_seadb_records(
+            seadb_api,
+            project.uuid,
+            source_type,
+            conn,
+            record_ids=record_ids,
+            limit=limit,
+            skip_filenames=skip_set,
+            cursor_pk=cursor_pk,
+            return_scan_state=True,
         )
         uploaded_paths = []
         doc_ids = []
@@ -879,6 +919,9 @@ class EvalExportRecordsView(APIView):
             'exported_records_count': len(uploaded_paths),
             'skipped_existing_count': len(skipped_doc_ids),
             'exported_doc_ids': doc_ids,
+            'has_more': scan_state['has_more'],
+            'scan_limit_reached': scan_state['scan_limit_reached'],
+            'next_cursor_pk': scan_state['next_cursor_pk'],
         }, status=status.HTTP_200_OK)
 
 

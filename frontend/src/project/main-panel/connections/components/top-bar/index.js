@@ -41,17 +41,26 @@ const TopBar = ({ title, modifyLocalBar }) => {
     window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
 
     setExportingConnIds((prev) => ({ ...prev, [connectionID]: true }));
-    evalExportAPI.exportRecords(projectUuid, {
-      corpusId: cleanCorpus,
-      connectionId: connectionID,
-      limit,
-    }).then((res) => {
-      const data = res?.data || {};
-      const count = data.exported_records_count || 0;
-      const skipped = data.skipped_existing_count || 0;
-      const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
-      toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
-    }).catch((error) => {
+    const runExport = (cursorPk = null) => {
+      return evalExportAPI.exportRecords(projectUuid, {
+        corpusId: cleanCorpus,
+        connectionId: connectionID,
+        limit,
+        cursorPk,
+      }).then((res) => {
+        const data = res?.data || {};
+        const count = data.exported_records_count || 0;
+        const skipped = data.skipped_existing_count || 0;
+        const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
+        toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
+        if (data.scan_limit_reached && data.next_cursor_pk) {
+          if (window.confirm('Reached 2000-record scan limit and older records remain. Continue scanning older records?')) {
+            return runExport(data.next_cursor_pk);
+          }
+        }
+      });
+    };
+    runExport().catch((error) => {
       toaster.danger(Utils.getErrorMsg(error));
     }).finally(() => {
       setExportingConnIds((prev) => {

@@ -40,13 +40,21 @@ const TicketTopBar = ({ title, type, permission, toggleBar }) => {
     }
 
     setIsExportingEval(true);
-    evalExportAPI.exportRecords(projectUuid, payload).then((res) => {
-      const data = res?.data || {};
-      const count = data.exported_records_count || 0;
-      const skipped = data.skipped_existing_count || 0;
-      const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
-      toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
-    }).catch((error) => {
+    const runExport = (cursorPk = null) => {
+      return evalExportAPI.exportRecords(projectUuid, { ...payload, cursorPk }).then((res) => {
+        const data = res?.data || {};
+        const count = data.exported_records_count || 0;
+        const skipped = data.skipped_existing_count || 0;
+        const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
+        toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
+        if (data.scan_limit_reached && data.next_cursor_pk) {
+          if (window.confirm('Reached 2000-record scan limit and older records remain. Continue scanning older records?')) {
+            return runExport(data.next_cursor_pk);
+          }
+        }
+      });
+    };
+    runExport().catch((error) => {
       toaster.danger(Utils.getErrorMsg(error));
     }).finally(() => {
       setIsExportingEval(false);

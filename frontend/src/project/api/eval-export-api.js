@@ -40,15 +40,19 @@ class EvalExportAPI {
     });
   }
 
-  exportRecords(projectUuid, { corpusId, sourceType, connectionId, recordIds, limit = 20 }) {
+  exportRecords(projectUuid, { corpusId, sourceType, connectionId, recordIds, limit = 20, cursorPk = null }) {
     const url = `${this.server}/api/v1/project/${projectUuid}/eval/export-records/`;
-    return this.req.post(url, {
+    const body = {
       corpus_id: corpusId,
       source_type: sourceType,
       connection_id: connectionId,
       record_ids: recordIds,
       limit,
-    });
+    };
+    if (cursorPk !== null && cursorPk !== undefined) {
+      body.cursor_pk = cursorPk;
+    }
+    return this.req.post(url, body);
   }
 }
 
