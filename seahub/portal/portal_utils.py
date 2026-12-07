@@ -1,13 +1,17 @@
 import json
 import logging
 from datetime import datetime
+from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
+from django.core.exceptions import DisallowedHost
+from django.http.request import split_domain_port, validate_host
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from dateutil.relativedelta import relativedelta
 
+from seahub.portal.custom_domain import normalize_portal_custom_domain
 from seahub.portal.models import (
     PortalCustomer,
     PortalDomainAlias,
@@ -145,21 +149,56 @@ def send_portal_issue_data_update_msg(project_uuid, record_id, event=None):
         logger.error('send portal issue data event failed, error: %s', e)
 
 
-def _get_issue_url(project_uuid, issue_id):
-    service = urlsplit(settings.SEAQA_WEB_SERVICE_URL)
-    if service.scheme not in ('http', 'https') or not service.netloc:
-        return ''
-    if settings.ENABLE_PORTAL_DOMAIN:
-        domain = get_preferred_portal_domain(project_uuid)
-        return urlunsplit((service.scheme, domain, f'/my-issues/{issue_id}/', '', '')) if domain else ''
+def _parse_http_origin(url, *, require_public=True):
+    if not isinstance(url, str):
+        return None
+    try:
+        origin = urlsplit(url)
+        if origin.scheme not in ('http', 'https') or not origin.netloc:
+            return None
+        if not require_public or (
+            split_domain_port(origin.netloc)[0] and origin.port != 0 and _is_public_host(origin.hostname)
+        ):
+            return origin
+    except ValueError:
+        pass
+    return None
 
-    if not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
+
+def _is_public_host(hostname):
+    hostname = hostname.rstrip('.')
+    try:
+        address = ip_address(hostname)
+    except ValueError:
+        if hostname.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
+            return False
+        return bool(normalize_portal_custom_domain(hostname, check_reserved=False))
+    return address.is_global and not (address.is_multicast or address.is_reserved)
+
+
+def _get_issue_url(project_uuid, issue_id, *, request=None):
+    use_domain = settings.ENABLE_PORTAL_DOMAIN
+    origin = _parse_http_origin(settings.SEAQA_WEB_SERVICE_URL, require_public=not use_domain)
+    if use_domain:
+        domain = get_preferred_portal_domain(project_uuid) if origin else ''
+        return urlunsplit((origin.scheme, domain, f'/my-issues/{issue_id}/', '', '')) if domain else ''
+
+    if not origin and request is not None:
+        try:
+            origin = _parse_http_origin(request.build_absolute_uri('/'))
+        except (DisallowedHost, ValueError):
+            return ''
+        allowed_hosts = [host for host in settings.ALLOWED_HOSTS if host != '*']
+        if origin and not validate_host(split_domain_port(origin.netloc)[0], allowed_hosts):
+            return ''
+
+    if not origin or not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
         return ''
     path = get_service_portal_path(project_uuid, 'my-issues', issue_id)
-    return urlunsplit((service.scheme, service.netloc, path, '', ''))
+    return urlunsplit((origin.scheme, origin.netloc, path, '', ''))
 
 
-def send_portal_issue_reply_notification(project, issue, reply_author):
+def send_portal_issue_reply_notification(project, issue, reply_author, *, request=None):
     if not IS_EMAIL_CONFIGURED or project.deleted or issue.get('deleted'):
         return
 
@@ -189,6 +228,10 @@ def send_portal_issue_reply_notification(project, issue, reply_author):
         if not submitter or not is_valid_email(submitter.email):
             return
 
+        issue_url = _get_issue_url(project_uuid, issue_id, request=request)
+        if not issue_url:
+            logger.warning('Portal issue reply notification has no issue link.')
+
         portal_name = portal_settings['portal_name']
         portal_name = portal_name.strip() if isinstance(portal_name, str) else ''
         sent = send_html_email_with_dj_template(
@@ -199,7 +242,7 @@ def send_portal_issue_reply_notification(project, issue, reply_author):
                 'portal_logo': portal_settings.get('portal_logo', ''),
                 'issue_id': issue_id,
                 'issue_title': issue.get('title', ''),
-                'issue_url': _get_issue_url(project_uuid, issue_id),
+                'issue_url': issue_url,
             },
             sender_name=portal_name or 'SeaTicket',
         )

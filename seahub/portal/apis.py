@@ -1642,7 +1642,7 @@ class PortalIssueCommentsView(APIView):
                 'new_value': row,
             },
         )
-        send_portal_issue_reply_notification(project, issue, username)
+        send_portal_issue_reply_notification(project, issue, username, request=request)
         return Response({'comment': row}, status=status.HTTP_201_CREATED)
 
 

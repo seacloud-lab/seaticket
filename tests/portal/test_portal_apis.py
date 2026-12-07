@@ -229,8 +229,11 @@ class TestPortalIssueCommentsView:
         project = real_project
         project_uuid = str(project.uuid)
         settings.ENABLE_PORTAL_DOMAIN = False
-        settings.SEAQA_WEB_SERVICE_URL = 'https://tickets.example.com:8443'
+        settings.SEAQA_WEB_SERVICE_URL = ''
         settings.SITE_ROOT = '/support/'
+        settings.ALLOWED_HOSTS = ['support.example.com']
+        settings.USE_X_FORWARDED_HOST = True
+        settings.SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
         _set_portal_settings(project, portal_name='Acme Support', enable_send_email=False)
         PortalDomainAlias.objects.ensure_alias(project_uuid)
         alias = PortalDomainAlias.objects.get_by_project_uuid(project_uuid)
@@ -248,6 +251,9 @@ class TestPortalIssueCommentsView:
             f"/api/v1/portal/{project.uuid}/issues/42/comments/",
             data={'content': json.dumps({'text': 'More details'})},
             format='multipart',
+            HTTP_HOST='seaticket',
+            HTTP_X_FORWARDED_HOST='support.example.com:9443',
+            HTTP_X_FORWARDED_PROTO='https',
         )
         request.user = project_creator
         seadb_api = Mock()
@@ -304,7 +310,7 @@ class TestPortalIssueCommentsView:
             assert message.subject == 'Your issue has a new reply'
             assert message.content_subtype == 'html'
             assert '#42 Portal &lt;report&gt;' in message.body
-            assert f'https://tickets.example.com:8443/support/portals/{alias.prefix}/my-issues/42/' in message.body
+            assert f'href="https://support.example.com:9443/support/portals/{alias.prefix}/my-issues/42/"' in message.body
             assert 'More details' not in message.body
 
     def test_failed_comment_insert_does_not_notify(self, factory, project_creator, real_project):

@@ -267,7 +267,8 @@ class AgentActionExecutor:
     ):
         if tool_name == 'suggest_reply':
             return self._execute_portal_issue_suggest_reply(
-                seadb_api, project, project_uuid, source_id, suggestion_content, operator
+                seadb_api, project, project_uuid, source_id, suggestion_content, operator,
+                request=None if auto_executed else request,
             )
         if tool_name == 'suggest_create_ticket':
             return self._execute_portal_issue_create_ticket(
@@ -462,7 +463,7 @@ class AgentActionExecutor:
         return issue_id if issue_id > 0 else None
 
     def _execute_portal_issue_suggest_reply(
-        self, seadb_api, project, project_uuid, source_id, reply_content, username,
+        self, seadb_api, project, project_uuid, source_id, reply_content, username, *, request=None,
     ):
         reply_content = (reply_content or '').strip()
         if not reply_content:
@@ -517,7 +518,7 @@ class AgentActionExecutor:
                 }
             )
 
-        send_portal_issue_reply_notification(project, issue, username)
+        send_portal_issue_reply_notification(project, issue, username, request=request)
         return self._successful_execution(
             _('Reply #%(comment_id)s added to Portal issue #%(issue_id)s.') % {
                 'comment_id': comment_pks[0],

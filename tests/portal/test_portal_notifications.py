@@ -17,9 +17,10 @@ def submitter(real_project):
     )
 
 
-def test_reply_notification_links_to_verified_custom_domain(real_project, submitter, settings, mailoutbox):
+@pytest.mark.parametrize('service_url', ['https://tickets.example.com', 'https://tickets.example.com:invalid'])
+def test_reply_notification_links_to_verified_custom_domain(real_project, submitter, settings, mailoutbox, service_url):
     settings.ENABLE_PORTAL_DOMAIN = True
-    settings.SEAQA_WEB_SERVICE_URL = 'https://tickets.example.com'
+    settings.SEAQA_WEB_SERVICE_URL = service_url
     PortalCustomDomain.objects.create(
         project_uuid=str(real_project.uuid), domain='support.example.com', verified=True,
     )
@@ -32,18 +33,40 @@ def test_reply_notification_links_to_verified_custom_domain(real_project, submit
     assert 'href="https://support.example.com/my-issues/42/"' in mailoutbox[0].body
 
 
-def test_reply_notification_omits_link_without_web_service_url(real_project, submitter, settings, mailoutbox):
+@pytest.mark.parametrize('service_url, host, allowed_hosts, expected_origin', [
+    ('https://tickets.example.com:8443', None, ['*'], 'https://tickets.example.com:8443'),
+    ('https://tickets.example.com', 'support.example.com', ['support.example.com'], 'https://tickets.example.com'),
+    ('https://[invalid', 'support.example.com', ['support.example.com'], 'https://support.example.com'),
+    ('', None, ['*'], ''),
+    ('https://tickets.example.com:invalid', None, ['*'], ''),
+    ('http://127.0.0.1', None, ['*'], ''),
+    ('http://10.0.0.1', None, ['*'], ''),
+    ('http://ticket-service.internal', None, ['*'], ''),
+    ('', 'support.example.com', ['*'], ''),
+    ('', 'other.example.com', ['*', 'support.example.com'], ''),
+    ('', 'other.example.com', ['support.example.com'], ''),
+    ('', '127.0.0.1', ['127.0.0.1'], ''),
+])
+def test_path_reply_notification_uses_trusted_public_origin(
+        real_project, submitter, settings, mailoutbox, factory, service_url, host, allowed_hosts, expected_origin):
     settings.ENABLE_PORTAL_DOMAIN = False
-    settings.SEAQA_WEB_SERVICE_URL = ''
-    settings.SERVICE_URL = 'http://127.0.0.1'
-    PortalDomainAlias.objects.ensure_alias(str(real_project.uuid))
+    settings.SEAQA_WEB_SERVICE_URL = service_url
+    settings.SERVICE_URL = 'https://unused.example.com'
+    settings.SITE_ROOT = '/support/'
+    settings.ALLOWED_HOSTS = allowed_hosts
+    settings.USE_X_FORWARDED_HOST = False
+    alias = PortalDomainAlias.objects.ensure_alias(str(real_project.uuid))
     issue = {'_pk': 42, 'creator': submitter.username, 'customer_id': submitter.customer_id}
+    request = factory.get('/', secure=True, HTTP_HOST=host, HTTP_X_FORWARDED_HOST='support.example.com') if host else None
 
     with patch('seahub.portal.portal_utils.IS_EMAIL_CONFIGURED', True):
-        send_portal_issue_reply_notification(real_project, issue, 'Agent')
+        send_portal_issue_reply_notification(real_project, issue, 'operator', request=request)
 
     assert len(mailoutbox) == 1
-    assert '/my-issues/42/' not in mailoutbox[0].body
+    if expected_origin:
+        assert f'href="{expected_origin}/support/portals/{alias.prefix}/my-issues/42/"' in mailoutbox[0].body
+    else:
+        assert '/my-issues/42/' not in mailoutbox[0].body
 
 
 @pytest.mark.parametrize('reason', [

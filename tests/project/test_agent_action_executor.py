@@ -1,6 +1,8 @@
 import json
 from unittest.mock import Mock, patch
 
+import pytest
+
 from seahub.project.agent.action_executor import AgentActionExecutor
 from seahub.seadb_models.models import SchemaTables
 from seahub.tickets.ticket_utils import TicketLinkValidationError
@@ -317,9 +319,12 @@ def test_link_existing_ticket_normalizes_portal_issue_key():
     )
 
 
-def test_portal_issue_reply_inserts_comment_and_updates_issue():
+@pytest.mark.parametrize('auto_executed', [True, False])
+def test_portal_issue_reply_inserts_comment_and_updates_issue(auto_executed):
     executor = AgentActionExecutor()
     project = Mock()
+    request = Mock()
+    reply_author = 'Agent' if auto_executed else 'operator'
     issue = {'_pk': 42, 'title': 'Portal report'}
     seadb_api = Mock()
     seadb_api.insert_rows.return_value = {'pks': [9]}
@@ -342,20 +347,21 @@ def test_portal_issue_reply_inserts_comment_and_updates_issue():
                 'suggestion_content': 'Thanks for the details.',
             },
             operator='operator',
-            auto_executed=True,
+            request=request,
+            auto_executed=auto_executed,
         )
 
     assert result['success'] is True
     inserted_comment = seadb_api.insert_rows.call_args.args[2][0]
     assert inserted_comment['issue_id'] == 42
-    assert inserted_comment['creator'] == 'Agent'
+    assert inserted_comment['creator'] == reply_author
     assert inserted_comment['content'] == 'Thanks for the details.'
     assert inserted_comment['via_agent'] is True
     seadb_api.update_rows.assert_called_once()
     updated_issue = seadb_api.update_rows.call_args.args[2][0]
     assert updated_issue['pk'] == 42
     assert updated_issue['row']['comment_count'] == 3
-    notify.assert_called_once_with(project, issue, 'Agent')
+    notify.assert_called_once_with(project, issue, reply_author, request=None if auto_executed else request)
 
 
 def test_portal_issue_create_ticket_uses_portal_link_key():
