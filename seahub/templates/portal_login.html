@@ -59,6 +59,7 @@
 
   const csrftoken = getCookie('{{ CSRF_COOKIE_NAME|default:"seaqa_csrftoken" }}');
   const projectUuid = "{{ project_uuid }}";
+  const nextUrl = '{{ next_url|default:""|escapejs }}';
   let countdownTimer = null;
   const resendInTemplate = '{% blocktrans with sec="__SEC__" %}Resend in {{ sec }}s{% endblocktrans %}';
   const sendCodeSuccessMsg = '{% trans "If the email is eligible, a login code has been sent." %}';
@@ -90,7 +91,11 @@
     }).then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
       .then(data => {
         if (data && data.redirect_url) {
-          window.location.href = data.redirect_url;
+          const redirectUrl = new URL(data.redirect_url, window.location.href);
+          if (nextUrl && data.login_type === 'team') {
+            redirectUrl.searchParams.set('next', nextUrl);
+          }
+          window.location.href = redirectUrl.href;
           return null;
         }
         return data;
@@ -184,7 +189,7 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrftoken },
       body: JSON.stringify({ email, code, remember_me: rememberMeInput ? rememberMeInput.checked : false })
     }).then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
-      .then(data => { window.location.href = (data && data.redirect_url) || `/portal/${projectUuid}/`; })
+      .then(data => { window.location.href = nextUrl || (data && data.redirect_url) || `/portal/${projectUuid}/`; })
       .catch(e => showMsg(promptCode, getErrorMessage(e, '{% trans "Verify failed" %}'), true));
   };
 </script>

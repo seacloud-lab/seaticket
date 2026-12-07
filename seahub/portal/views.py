@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 from django.http import HttpResponseRedirect, Http404
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import Resolver404, resolve
 
 from seahub.auth import REDIRECT_FIELD_NAME
@@ -92,7 +93,10 @@ def portal_accounts_login_view(request):
     return auth_views.login(request, template_name='registration/login.html')
 
 
-def portal_view(request, project_uuid, children_id=None, session_uuid=None, issue_id=None, connection_id=None, thread_id=None):
+def portal_view(
+    request, project_uuid, children_id=None, session_uuid=None, issue_id=None, connection_id=None, thread_id=None,
+    *, is_my_issue_detail=False,
+):
     project, portal_settings = get_request_project_and_portal_settings(request, project_uuid)
     if not project:
         return render_error(request, _('This project does not exist'))
@@ -114,6 +118,13 @@ def portal_view(request, project_uuid, children_id=None, session_uuid=None, issu
     # Treat invited users without project membership as external portal users,
     # even when they also have a normal site login in the current browser.
     is_external_user = bool(ext_is_valid and not is_internal_project_user)
+
+    if is_my_issue_detail and not has_ticket_access:
+        next_url = portal_path(request, project_uuid, 'my-issues', issue_id)
+        query = request.GET.urlencode()
+        if query:
+            next_url = f'{next_url}?{query}'
+        return auth_views.redirect_to_login(next_url, portal_path(request, project_uuid, 'login'))
 
     if not allow_anonymous and not has_ticket_access:
         return render(request, 'portal_login.html', _get_portal_login_context(request, project, portal_settings))
@@ -202,7 +213,12 @@ def portal_login_view(request, project_uuid):
         return render_error(request, _('This project does not exist'))
     if not portal_settings.get('enable_portal'):
         return render_error(request, _('Portal is not enabled'))
-    return render(request, 'portal_login.html', _get_portal_login_context(request, project, portal_settings))
+
+    context = _get_portal_login_context(request, project, portal_settings)
+    next_url = request.GET.get(REDIRECT_FIELD_NAME, '')
+    if url_has_allowed_host_and_scheme(next_url, allowed_hosts=()):
+        context['next_url'] = next_url
+    return render(request, 'portal_login.html', context)
 
 
 def portal_preview_view(request, token):

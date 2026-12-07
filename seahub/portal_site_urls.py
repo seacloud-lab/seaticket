@@ -26,7 +26,10 @@ urlpatterns = [
 
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/submit-issue/$', portal_view, name='portal_view'),
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/my-issues/$', portal_view, name='portal_view'),
-    re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/my-issues/(?P<issue_id>\d+)/$', portal_view, name='portal_view'),
+    re_path(
+        r'^portal/(?P<project_uuid>[-0-9a-f]{36})/my-issues/(?P<issue_id>\d+)/$',
+        portal_view, {'is_my_issue_detail': True}, name='portal_view',
+    ),
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/team-issues/$', portal_view, name='portal_view'),
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/team-issues/(?P<issue_id>\d+)/$', portal_view, name='portal_view'),
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/emails/$', portal_view, name='portal_view'),
