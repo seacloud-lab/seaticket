@@ -4,31 +4,39 @@ import uuid
 from io import BytesIO
 from types import SimpleNamespace
 
+import pytest
+
 from seahub.utils.storage import (
     delete_record_attachments,
     get_attachment_file_response,
+    get_owned_tmp_upload_file_path,
+    get_tmp_upload_owner_key,
+    get_tmp_upload_url_path,
     upload_portal_background_image_file,
     upload_portal_files,
     upload_portal_logo_file,
     upload_file_to_tmp_dir,
 )
 from django.core.files.uploadedfile import SimpleUploadedFile
+from seahub.knowledge_base.knowledge_base_utils import get_knowledge_base_record_by_pk
 
 
 def test_tmp_upload_uses_unique_name_and_preserves_extension(tmp_path, monkeypatch):
     project_uuid = "d5439489-198f-4f54-9bb2-0261dd582ea3"
     monkeypatch.setattr(
         "seahub.utils.storage._resolve_tmp_upload_path",
-        lambda _project_uuid, file_path: (str(tmp_path), str(tmp_path / file_path)),
+        lambda _project_uuid, file_path, *_args: (str(tmp_path), str(tmp_path / file_path)),
     )
 
     first_path = upload_file_to_tmp_dir(
         project_uuid,
         SimpleUploadedFile("same-name.png", b"first", content_type="image/png"),
+        owner_type='project', owner_id='alice@example.com',
     )
     second_path = upload_file_to_tmp_dir(
         project_uuid,
         SimpleUploadedFile("same-name.png", b"second", content_type="image/png"),
+        owner_type='project', owner_id='alice@example.com',
     )
 
     assert first_path != second_path
@@ -39,6 +47,39 @@ def test_tmp_upload_uses_unique_name_and_preserves_extension(tmp_path, monkeypat
     with open(first_path, "rb") as first_file, open(second_path, "rb") as second_file:
         assert first_file.read() == b"first"
         assert second_file.read() == b"second"
+
+
+def test_tmp_upload_paths_are_bound_to_owner(tmp_path, monkeypatch):
+    project_uuid = "d5439489-198f-4f54-9bb2-0261dd582ea3"
+    owner_key = get_tmp_upload_owner_key('project', 'alice@example.com')
+    monkeypatch.setattr(
+        "seahub.utils.storage._resolve_tmp_upload_path",
+        lambda project, path, owner_type=None, owner_id=None: (
+            str(tmp_path / owner_type / owner_key), str(tmp_path / owner_type / owner_key / path),
+        ),
+    )
+
+    file_path = upload_file_to_tmp_dir(
+        project_uuid,
+        SimpleUploadedFile("image.png", b"image", content_type="image/png"),
+        owner_type='project',
+        owner_id='alice@example.com',
+    )
+    owner_root = tmp_path / 'project' / owner_key
+    url_path = f'{owner_key}/' + os.path.relpath(file_path, owner_root).replace(os.sep, '/')
+    assert get_owned_tmp_upload_file_path(project_uuid, url_path, 'project', 'alice@example.com') == file_path
+    expected_tmp_root = os.path.realpath(
+        os.path.join('/tmp', 'projects', project_uuid, 'tmp-uploads', 'project')
+    )
+    expected_url_path = f'{owner_key}/image.png'
+    assert get_tmp_upload_url_path(
+        project_uuid,
+        os.path.join(expected_tmp_root, owner_key, 'image.png'),
+        'project',
+        'alice@example.com',
+    ) == expected_url_path
+    with pytest.raises(ValueError):
+        get_owned_tmp_upload_file_path(project_uuid, url_path, 'project', 'bob@example.com')
 
 
 def test_upload_portal_logo_file_uses_project_path(tmp_path, monkeypatch):
@@ -105,12 +146,15 @@ def test_upload_portal_background_image_file_uses_project_path(tmp_path, monkeyp
 
 def test_upload_portal_issue_files_uses_portal_path(tmp_path, monkeypatch):
     project_uuid = "d5439489-198f-4f54-9bb2-0261dd582ea3"
-    old_file_url = f"/upload-file/portal/{project_uuid}/2026-08/image.png"
+    from seahub.utils.storage import get_tmp_upload_owner_key
+    owner_key = get_tmp_upload_owner_key('portal', 'user@example.com')
+    old_file_url = f"/upload-file/portal/{project_uuid}/{owner_key}/image.png"
     tmp_upload_file = tmp_path / "portal-issue-image.png"
     tmp_upload_file.write_bytes(b"fake-image")
+    os.utime(tmp_upload_file, (1, 1))
 
     monkeypatch.setattr(
-        "seahub.utils.storage.gen_tmp_upload_file_path",
+        "seahub.utils.storage.get_owned_tmp_upload_file_path",
         lambda *_args, **_kwargs: str(tmp_upload_file),
     )
     monkeypatch.setattr("seahub.utils.storage.check_file_exists", lambda *_args: False)
@@ -130,6 +174,37 @@ def test_upload_portal_issue_files_uses_portal_path(tmp_path, monkeypatch):
     assert called["extra_args"] == {"Metadata": {"username": "user@example.com"}}
     assert new_file_urls == {new_file_url: old_file_url}
     assert not tmp_upload_file.exists()
+
+
+def test_upload_portal_files_rejects_another_owner_upload(monkeypatch):
+    project_uuid = "d5439489-198f-4f54-9bb2-0261dd582ea3"
+    owner_key = get_tmp_upload_owner_key('portal', 'bob@example.com')
+    foreign_url = f"/upload-file/portal/{project_uuid}/{owner_key}/image.png"
+    backend = SimpleNamespace(upload_file_by_path=lambda *_args, **_kwargs: pytest.fail('must not transfer'))
+    monkeypatch.setattr("seahub.utils.storage.get_backend", lambda: backend)
+
+    result = upload_portal_files(
+        project_uuid, [foreign_url], 'alice@example.com', 'portal-issues', 12,
+        owner_id='alice@example.com',
+    )
+
+    assert result == {}
+
+
+def test_knowledge_base_record_lookup_excludes_deleted_rows():
+    called = {}
+
+    def _query_rows(_project_uuid, sql):
+        called['sql'] = sql
+        return {'results': [], 'metadata': []}
+
+    record, _columns = get_knowledge_base_record_by_pk(
+        SimpleNamespace(query_rows=_query_rows), 'project-uuid', 42,
+    )
+
+    assert record is None
+    assert '`_pk` = 42' in called['sql']
+    assert '(`deleted` = False OR `deleted` IS NULL)' in called['sql']
 
 
 def test_delete_portal_issue_files_uses_portal_path(monkeypatch):

@@ -20,7 +20,7 @@ from seahub.api2.utils import api_error
 from seahub.utils.decorators import require_org_context
 from seahub.project.models import Projects
 from seahub.project.utils import check_project_admin_permission, check_project_permission
-from seahub.utils.storage import upload_file_to_tmp_dir, delete_file, gen_tmp_upload_file_path, if_none_match_hit, get_project_file_metadata, get_project_file, get_attachment_file_response, FileNotFound
+from seahub.utils.storage import upload_file_to_tmp_dir, delete_file, get_owned_tmp_upload_file_path, get_tmp_upload_url_path, if_none_match_hit, get_project_file_metadata, get_project_file, get_attachment_file_response, FileNotFound
 from seahub.project.constants import IMAGE_EXTS
 from seahub.utils import gen_file_etag_and_modified_time
 
@@ -73,8 +73,13 @@ class ProjectUploadFileAPIView(APIView):
 
         # main
         try:
-            tmp_upload_file_path = upload_file_to_tmp_dir(project_uuid, file)
-            file_url = tmp_upload_file_path.replace("/tmp/projects/", "/upload-file/project/")
+            tmp_upload_file_path = upload_file_to_tmp_dir(
+                project_uuid, file, owner_type='project', owner_id=username,
+            )
+            relative_path = get_tmp_upload_url_path(
+                project_uuid, tmp_upload_file_path, 'project', username,
+            )
+            file_url = f'/upload-file/project/{project_uuid}/{relative_path}'
         except Exception as e:
             logger.error(e)
             error_msg = 'Internal Server Error'
@@ -110,10 +115,12 @@ class GetProjectUploadFileView(APIView):
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
 
         try:
-            tmp_upload_file_path = gen_tmp_upload_file_path(project_uuid, file_path)
+            tmp_upload_file_path = get_owned_tmp_upload_file_path(
+                project_uuid, file_path, 'project', username,
+            )
         except ValueError:
             return api_error(status.HTTP_404_NOT_FOUND, 'File not exist.')
-        if not os.path.exists(tmp_upload_file_path):
+        if not os.path.isfile(tmp_upload_file_path):
             error_msg = 'File not exist.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
 
@@ -121,7 +128,7 @@ class GetProjectUploadFileView(APIView):
         is_download = request.query_params.get('download') == '1'
         if not is_download and if_none_match_hit(request, etag):
             not_modified = HttpResponseNotModified()
-            not_modified['Cache-Control'] = 'max-age=604800, private'
+            not_modified['Cache-Control'] = 'no-store'
             return not_modified
 
         response = get_attachment_file_response(
@@ -130,7 +137,7 @@ class GetProjectUploadFileView(APIView):
             force_download=is_download,
             download_filename=request.query_params.get('filename') if is_download else None,
         )
-        response['Cache-Control'] = 'max-age=604800, private'
+        response['Cache-Control'] = 'no-store'
         response['ETag'] = etag
         response['Last-Modified'] = formatdate(int(last_modified_time), usegmt=True)
         return response

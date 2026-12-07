@@ -1,7 +1,8 @@
-import os
+import hashlib
 import json
 import logging
 import uuid
+import os
 from datetime import datetime, timezone
 
 from django.utils.http import parse_etags
@@ -100,35 +101,63 @@ def resolve_path_under_root(root_dir, relative_path):
     return file_path
 
 
-def _resolve_tmp_upload_path(project_uuid, file_path):
+def get_tmp_upload_owner_key(owner_type, owner_id):
+    if owner_type not in ('project', 'portal') or not isinstance(owner_id, str) or not owner_id:
+        raise ValueError('Invalid temporary upload owner.')
+    return hashlib.sha256(f'{owner_type}:{owner_id}'.encode('utf-8')).hexdigest()
+
+
+def _resolve_tmp_upload_path(project_uuid, file_path, owner_type=None, owner_id=None):
     project_uuid = uuid_str_to_36_chars(project_uuid)
     tmp_project_dir = os.path.join('/tmp', 'projects', project_uuid)
+    if owner_type is not None or owner_id is not None:
+        owner_key = get_tmp_upload_owner_key(owner_type, owner_id)
+        tmp_project_dir = os.path.join(tmp_project_dir, 'tmp-uploads', owner_type, owner_key)
     tmp_upload_file_path = resolve_path_under_root(tmp_project_dir, file_path)
     return os.path.realpath(tmp_project_dir), tmp_upload_file_path
 
 
-def gen_tmp_upload_file_path(project_uuid, file_path):
-    _, tmp_upload_file_path = _resolve_tmp_upload_path(project_uuid, file_path)
-    tmp_dir = os.path.dirname(tmp_upload_file_path)
-    if not os.path.exists(tmp_dir):
-        os.makedirs(tmp_dir, exist_ok=True)
+def get_owned_tmp_upload_file_path(project_uuid, file_path, owner_type, owner_id):
+    owner_key = get_tmp_upload_owner_key(owner_type, owner_id)
+    parts = file_path.split('/') if isinstance(file_path, str) else []
+    if len(parts) < 2 or parts[0] != owner_key:
+        raise ValueError('Temporary upload does not belong to this user.')
+    if '?' in file_path or '#' in file_path:
+        raise ValueError('Invalid temporary upload path.')
+    return gen_tmp_upload_file_path(
+        project_uuid, '/'.join(parts[1:]), owner_type, owner_id, create_dirs=False,
+    )
+
+
+def get_tmp_upload_url_path(project_uuid, file_path, owner_type, owner_id):
+    owner_key = get_tmp_upload_owner_key(owner_type, owner_id)
+    owner_root = os.path.realpath(os.path.join(
+        '/tmp', 'projects', uuid_str_to_36_chars(project_uuid), 'tmp-uploads', owner_type, owner_key,
+    ))
+    relative_path = os.path.relpath(file_path, owner_root)
+    if relative_path == '..' or relative_path.startswith(f'..{os.sep}') or os.path.isabs(relative_path):
+        raise ValueError('Temporary upload is outside the owner directory.')
+    return '/'.join((owner_key, *relative_path.split(os.sep)))
+
+
+def gen_tmp_upload_file_path(project_uuid, file_path, owner_type=None, owner_id=None, create_dirs=True):
+    tmp_root, tmp_upload_file_path = _resolve_tmp_upload_path(project_uuid, file_path, owner_type, owner_id)
+    if create_dirs:
+        os.makedirs(os.path.dirname(tmp_upload_file_path), exist_ok=True)
     return tmp_upload_file_path
 
 
-def upload_file_to_tmp_dir(project_uuid, file, subdir=''):
+def upload_file_to_tmp_dir(project_uuid, file, owner_type, owner_id):
     project_uuid = uuid_str_to_36_chars(project_uuid)
     file_name = getattr(file, 'name', None)
-    subdir = subdir.strip('/') if subdir else ''
     if not isinstance(file_name, str) or '/' in file_name or '\\' in file_name:
         raise ValueError('Invalid upload file path.')
 
     _, extension = os.path.splitext(file_name)
     file_name = f'{uuid.uuid4().hex}{extension}'
 
-    file_path = '/'.join(filter(None, (
-        subdir, datetime.now(timezone.utc).strftime('%Y-%m'), file_name,
-    )))
-    _, tmp_upload_file_path = _resolve_tmp_upload_path(project_uuid, file_path)
+    file_path = file_name
+    _, tmp_upload_file_path = _resolve_tmp_upload_path(project_uuid, file_path, owner_type, owner_id)
     os.makedirs(os.path.dirname(tmp_upload_file_path), exist_ok=True)
     with open(tmp_upload_file_path, 'wb') as fd:
         for chunk in iter(lambda: file.read(1024 * 1024), b''):
@@ -136,9 +165,15 @@ def upload_file_to_tmp_dir(project_uuid, file, subdir=''):
     return tmp_upload_file_path
 
 
-def upload_files(project_uuid, file_urls, username, entity_type, record_id):
+def upload_files(project_uuid, file_urls, username, entity_type, record_id, owner_id=None):
     project_uuid = uuid_str_to_36_chars(project_uuid)
     upload_prefix = f'/upload-file/project/{project_uuid}/'
+    if owner_id is None:
+        owner_id = username
+    if not owner_id:
+        return {}
+    if not isinstance(file_urls, (list, tuple)):
+        return {}
     new_file_urls_dict = {}
     backend = get_backend()
     for file_url in file_urls:
@@ -146,13 +181,17 @@ def upload_files(project_uuid, file_urls, username, entity_type, record_id):
             continue
 
         relative_path = file_url[len(upload_prefix):]
+        if '?' in relative_path or '#' in relative_path:
+            continue
         try:
-            _, tmp_upload_file_path = _resolve_tmp_upload_path(project_uuid, relative_path)
+            tmp_upload_file_path = get_owned_tmp_upload_file_path(
+                project_uuid, relative_path, 'project', owner_id,
+            )
         except ValueError:
             continue
 
         file_name = os.path.basename(relative_path)
-        if not os.path.exists(tmp_upload_file_path):
+        if not os.path.isfile(tmp_upload_file_path):
             logger.warning(tmp_upload_file_path + ' not exists.')
             continue
 
@@ -179,20 +218,30 @@ def upload_files(project_uuid, file_urls, username, entity_type, record_id):
     return new_file_urls_dict
 
 
-def upload_portal_files(project_uuid, file_urls, username, entity_type, record_id):
+def upload_portal_files(project_uuid, file_urls, username, entity_type, record_id, owner_id=None):
     portal_prefix = f'/upload-file/portal/{project_uuid}/'
+    if owner_id is None:
+        owner_id = username
+    if not owner_id:
+        return {}
+    if not isinstance(file_urls, (list, tuple)):
+        return {}
     new_file_urls_dict = {}
     backend = get_backend()
     for file_url in file_urls:
         if not isinstance(file_url, str) or not file_url.startswith(portal_prefix):
             continue
         rel = file_url[len(portal_prefix):]
+        if '?' in rel or '#' in rel:
+            continue
         try:
-            tmp_upload_file_path = gen_tmp_upload_file_path(project_uuid, f'portal/{rel}')
+            tmp_upload_file_path = get_owned_tmp_upload_file_path(
+                project_uuid, rel, 'portal', owner_id,
+            )
         except ValueError:
             continue
         file_name = os.path.basename(rel)
-        if not os.path.exists(tmp_upload_file_path):
+        if not os.path.isfile(tmp_upload_file_path):
             logger.warning(tmp_upload_file_path + ' not exists.')
             continue
 

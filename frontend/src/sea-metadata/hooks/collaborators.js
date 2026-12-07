@@ -11,6 +11,7 @@ export const CollaboratorsProvider = ({
   collaborators: propsCollaborators = [],
   collaboratorsCache: propsCollaboratorsCache = {},
   updateCollaboratorsCache: propsUpdateCollaboratorsCache,
+  projectUuid,
   listUserInfo,
   getCollaborators,
   children
@@ -18,9 +19,9 @@ export const CollaboratorsProvider = ({
   const [collaboratorsCache, setCollaboratorsCache] = useState(propsCollaboratorsCache);
   const [collaborators, setCollaborators] = useState(propsCollaborators);
   const queryUser = useMemo(() => {
-    const userService = new UserService({ mediaUrl, api: listUserInfo });
+    const userService = new UserService({ mediaUrl, api: listUserInfo, projectUuid });
     return userService.queryUser;
-  }, [listUserInfo]);
+  }, [listUserInfo, projectUuid]);
 
   const updateCollaboratorsCache = useCallback((user) => {
     const newCollaboratorsCache = { ...collaboratorsCache, [user.email]: user };

@@ -19,7 +19,7 @@ from seahub.portal.permissions import (
     PortalFilePermission,
     PortalUploadPermission,
     can_access_portal_issue,
-    get_portal_preview_username,
+    get_portal_tmp_upload_owner_id,
 )
 from seahub.portal.portal_utils import get_portal_issue
 from seahub.portal.utils import portal_endpoint
@@ -28,10 +28,11 @@ from seahub.project.utils import check_project_admin_permission
 from seahub.project.seadb_api import SeaDBAPI
 from seahub.utils.storage import (
     FileNotFound,
-    gen_tmp_upload_file_path,
     get_project_file,
     get_project_file_metadata,
     get_attachment_file_response,
+    get_owned_tmp_upload_file_path,
+    get_tmp_upload_url_path,
     if_none_match_hit,
     upload_file_to_tmp_dir,
 )
@@ -71,8 +72,13 @@ class PortalUploadFileView(APIView):
             )
 
         try:
-            tmp_upload_file_path = upload_file_to_tmp_dir(project_uuid, file, subdir='portal')
-            rel = tmp_upload_file_path.split(f'/tmp/projects/{project_uuid}/portal/', 1)[1]
+            owner_id = get_portal_tmp_upload_owner_id(request, project_uuid)
+            if not owner_id:
+                return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
+            tmp_upload_file_path = upload_file_to_tmp_dir(
+                project_uuid, file, owner_type='portal', owner_id=owner_id,
+            )
+            rel = get_tmp_upload_url_path(project_uuid, tmp_upload_file_path, 'portal', owner_id)
             file_url = f'/upload-file/portal/{project_uuid}/{rel}'
         except Exception as e:
             logger.error(e)
@@ -88,18 +94,23 @@ class GetPortalUploadFileView(APIView):
 
     @portal_endpoint
     def get(self, request, project_uuid, file_path):
+        owner_id = get_portal_tmp_upload_owner_id(request, project_uuid)
+        if not owner_id:
+            return api_error(status.HTTP_404_NOT_FOUND, 'File not exist.')
         try:
-            tmp_upload_file_path = gen_tmp_upload_file_path(project_uuid, f'portal/{file_path}')
+            tmp_upload_file_path = get_owned_tmp_upload_file_path(
+                project_uuid, file_path, 'portal', owner_id,
+            )
         except ValueError:
             return api_error(status.HTTP_404_NOT_FOUND, 'File not exist.')
-        if not os.path.exists(tmp_upload_file_path):
+        if not os.path.isfile(tmp_upload_file_path):
             return api_error(status.HTTP_404_NOT_FOUND, 'File not exist.')
 
         etag, last_modified_time = gen_file_etag_and_modified_time(tmp_upload_file_path)
         is_download = request.query_params.get('download') == '1'
         if not is_download and if_none_match_hit(request, etag):
             not_modified = HttpResponseNotModified()
-            not_modified['Cache-Control'] = 'max-age=604800, private'
+            not_modified['Cache-Control'] = 'no-store'
             return not_modified
 
         response = get_attachment_file_response(
@@ -108,7 +119,7 @@ class GetPortalUploadFileView(APIView):
             force_download=is_download,
             download_filename=request.query_params.get('filename') if is_download else None,
         )
-        response['Cache-Control'] = 'max-age=604800, private'
+        response['Cache-Control'] = 'no-store'
         response['ETag'] = etag
         response['Last-Modified'] = formatdate(int(last_modified_time), usegmt=True)
         return response
