@@ -27,29 +27,44 @@ const KnowledgeTopBar = ({ title, permission }) => {
     window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
 
     const payload = { corpusId: cleanCorpus, sourceType: 'knowledge_base' };
+    let targetLimit = null;
     if (singleRecordId !== null) {
       payload.recordIds = [Number(singleRecordId)];
     } else {
-      const limitRaw = window.prompt('Max records to export (1-200):', '20');
-      payload.limit = parseInt(limitRaw || '20', 10) || 20;
+      const limitRaw = window.prompt('Max records to export (positive integer):', '20');
+      if (limitRaw === null) return;
+      const trimmedLimit = limitRaw.trim();
+      const parsedLimit = /^\d+$/.test(trimmedLimit) ? parseInt(trimmedLimit, 10) : NaN;
+      if (!Number.isInteger(parsedLimit) || parsedLimit < 1) {
+        toaster.danger('Max records must be a positive integer.');
+        return;
+      }
+      targetLimit = parsedLimit;
     }
 
     setIsExportingEval(true);
-    const runExport = (cursorPk = null) => {
-      return evalExportAPI.exportRecords(projectUuid, { ...payload, cursorPk }).then((res) => {
+    const runExport = (remaining, cursorPk = null, totalExported = 0, totalSkipped = 0) => {
+      const batchPayload = singleRecordId !== null
+        ? { ...payload, cursorPk }
+        : { ...payload, limit: Math.min(remaining, 200), cursorPk };
+      return evalExportAPI.exportRecords(projectUuid, batchPayload).then((res) => {
         const data = res?.data || {};
         const count = data.exported_records_count || 0;
         const skipped = data.skipped_existing_count || 0;
-        const detail = skipped > 0 ? `${count} new (${skipped} already existed)` : `${count} records`;
-        toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
-        if (data.scan_limit_reached && data.next_cursor_pk) {
-          if (window.confirm('Reached 2000-record scan limit and older records remain. Continue scanning older records?')) {
-            return runExport(data.next_cursor_pk);
+        const nextExported = totalExported + count;
+        const nextSkipped = totalSkipped + skipped;
+        const nextRemaining = targetLimit !== null ? remaining - count : 0;
+
+        if (nextRemaining > 0 && data.has_more && data.next_cursor_pk) {
+          if (!data.scan_limit_reached || window.confirm('Reached 2000-record scan limit and older records remain. Continue scanning older records?')) {
+            return runExport(nextRemaining, data.next_cursor_pk, nextExported, nextSkipped);
           }
         }
+        const detail = nextSkipped > 0 ? `${nextExported} new (${nextSkipped} already existed)` : `${nextExported} records`;
+        toaster.success(`Exported ${detail} to corpus ${cleanCorpus}`);
       });
     };
-    runExport().catch((error) => {
+    runExport(targetLimit || 1).catch((error) => {
       toaster.danger(Utils.getErrorMsg(error));
     }).finally(() => {
       setIsExportingEval(false);
