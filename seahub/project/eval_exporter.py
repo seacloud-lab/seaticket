@@ -498,6 +498,34 @@ def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
     return rel_meta_path
 
 
+def _validate_existing_dataset_meta(writer, dataset_id, corpus_id, eval_type):
+    """Validate an existing dataset's _dataset_meta.json binding before any writes.
+
+    Returns the existing meta dict if present and compatible, or None if the
+    dataset does not yet have a _dataset_meta.json. Raises ValueError on conflict.
+    """
+    dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
+    existing_meta = writer.read_json_if_exists(dataset_meta_rel)
+    if existing_meta is None:
+        return None
+    if not isinstance(existing_meta, dict):
+        raise ValueError(f'Dataset "{dataset_id}" has invalid _dataset_meta.json.')
+
+    existing_corpus_id = str(existing_meta.get('corpus_id') or '').strip()
+    existing_eval_type = str(existing_meta.get('eval_type') or 'retrieval').strip().lower()
+    conflicts = []
+    if existing_corpus_id != corpus_id:
+        conflicts.append(f'corpus_id="{existing_corpus_id}" (got "{corpus_id}")')
+    if existing_eval_type != eval_type:
+        conflicts.append(f'eval_type="{existing_eval_type}" (got "{eval_type}")')
+    if conflicts:
+        raise ValueError(
+            f'Dataset "{dataset_id}" binding conflict: existing {", ".join(conflicts)}. '
+            f'Use a matching corpus/type or choose a different dataset_id.'
+        )
+    return existing_meta
+
+
 def _extract_record_identities_from_chat(sources, thought_process):
     """Collect unique (source_type, connection_id, record_id) tuples touched during a chat reply."""
     identities = []
@@ -637,6 +665,11 @@ class EvalExportChatView(APIView):
         except ValueError as e:
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
+        try:
+            existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, export_type)
+        except ValueError as e:
+            return api_error(status.HTTP_409_CONFLICT, str(e))
+
         seadb_api = SeaDBAPI()
         grouped = {}
         for source_type, conn_id, rec_id in identities:
@@ -675,7 +708,7 @@ class EvalExportChatView(APIView):
         _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
         dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
-        if not writer.read_json_if_exists(dataset_meta_rel):
+        if not existing_dataset_meta:
             writer.write_json(dataset_meta_rel, {
                 'dataset_id': dataset_id,
                 'corpus_id': corpus_id,
@@ -1013,6 +1046,11 @@ class EvalExportAgentRunView(APIView):
         except ValueError as e:
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
+        try:
+            existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, 'agent')
+        except ValueError as e:
+            return api_error(status.HTTP_409_CONFLICT, str(e))
+
         # Export referenced supporting documents to Corpus (skipping trigger record itself)
         identities = _extract_record_identities_from_agent_actions(action_rows)
 
@@ -1119,7 +1157,7 @@ class EvalExportAgentRunView(APIView):
             clean_event['type'] = f'{source_type}_added'
 
         dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
-        if not writer.read_json_if_exists(dataset_meta_rel):
+        if not existing_dataset_meta:
             writer.write_json(dataset_meta_rel, {
                 'dataset_id': dataset_id,
                 'corpus_id': corpus_id,
