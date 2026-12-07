@@ -237,6 +237,29 @@ def _sanitize_connection_config(conn_type, raw_config):
     return {k: cfg[k] for k in allowed if k in cfg and cfg[k]}
 
 
+def _source_identity_for(source_type, connection):
+    """Return a stable, human-readable source identity scoped to a specific connection."""
+    if connection is None:
+        return 'conn0'
+    safe_cfg = _sanitize_connection_config(source_type, connection.config)
+    hint = ''
+    if source_type == ConnectionType.SEAFILE.value:
+        hint = _sanitize_slug(safe_cfg.get('repo_name') or connection.name, max_len=32)
+    elif source_type == ConnectionType.DISCOURSE_FORUM.value:
+        raw_url = str(safe_cfg.get('url') or safe_cfg.get('server_url') or '').strip()
+        host = urlparse(raw_url).netloc if raw_url else ''
+        hint = _sanitize_slug(host or connection.name, max_len=32)
+    elif source_type == ConnectionType.EMAIL.value:
+        hint = _sanitize_slug(safe_cfg.get('email') or safe_cfg.get('sender_email') or connection.name, max_len=32)
+    elif source_type == ConnectionType.GENERAL_TASK.value:
+        raw_url = str(safe_cfg.get('server_url') or '').strip()
+        host = urlparse(raw_url).netloc if raw_url else ''
+        hint = _sanitize_slug(host or safe_cfg.get('task_type') or connection.name, max_len=32)
+    else:
+        hint = _sanitize_slug(connection.name, max_len=32)
+    return f'{hint}_c{connection.id}' if hint else f'conn{connection.id}'
+
+
 def _build_logical_doc_id(source_type, row, connection=None):
     pk = row.get('_pk')
     if source_type == ConnectionType.GITHUB_ISSUE.value:
@@ -256,20 +279,24 @@ def _build_logical_doc_id(source_type, row, connection=None):
             if parsed.query:
                 key = f'{key}?{parsed.query}'
             return f'site:{key}'
-        return f'site:pk_{pk}'
+        return f'site:{_source_identity_for(source_type, connection)}:pk_{pk}'
     if source_type == ConnectionType.SEAFILE.value:
+        source_id = _source_identity_for(source_type, connection)
         path = str(row.get('path') or '').strip().lstrip('/')
         file_id = str(row.get('file_id') or '').strip()
-        return f'seafile:{path or file_id or pk}'
+        return f'seafile:{source_id}/{path or file_id or pk}'
     if source_type == ConnectionType.DISCOURSE_FORUM.value:
+        source_id = _source_identity_for(source_type, connection)
         topic_id = row.get('topic_id') or pk
-        return f'discourse_forum:{topic_id}'
+        return f'discourse_forum:{source_id}#{topic_id}'
     if source_type == ConnectionType.EMAIL.value:
+        source_id = _source_identity_for(source_type, connection)
         title_hash = hashlib.sha256(f"{row.get('title', '')}:{pk}".encode('utf-8')).hexdigest()[:10]
-        return f'email:thread_{pk}_{title_hash}'
+        return f'email:{source_id}:thread_{pk}_{title_hash}'
     if source_type == ConnectionType.GENERAL_TASK.value:
+        source_id = _source_identity_for(source_type, connection)
         task_id = str(row.get('source_task_id') or '').strip()
-        return f'general_task:{task_id or pk}'
+        return f'general_task:{source_id}:{task_id or pk}'
     if source_type == ExtraSourceType.KNOWLEDGE_BASE.value:
         slug = _sanitize_slug(row.get('title') or f'kb_{pk}', max_len=60)
         return f'knowledge_base:{slug}_{pk}'
@@ -348,21 +375,13 @@ def _readable_filename_part(text, max_len=40):
 
 def _record_filename(logical_doc_id, source_type=None, title=None, pk=None):
     st = source_type or logical_doc_id.split(':', 1)[0]
+    id_digest = hashlib.sha256(str(logical_doc_id).encode('utf-8')).hexdigest()[:12]
     if st in _TITLE_FILENAME_SOURCE_TYPES:
         clean_title = _UNSAFE_DIRNAME_RE.sub('_', re.sub(r'[\r\n\t]+', ' ', str(title or '')).strip()).strip('. ')
-        biz_key = logical_doc_id.split(':', 1)[1]
-        if st == ConnectionType.GITHUB_ISSUE.value:
-            suffix = _sanitize_slug(biz_key.rsplit('#', 1)[-1], max_len=32)
-        elif st == ConnectionType.DISCOURSE_FORUM.value:
-            suffix = _sanitize_slug(biz_key, max_len=32)
-        elif st == ConnectionType.GENERAL_TASK.value:
-            suffix = _sanitize_slug(biz_key, max_len=32)
-        else:
-            suffix = str(pk) if pk is not None else biz_key.rsplit('_', 1)[-1]
         if clean_title and clean_title not in ('.', '..'):
-            return f'{clean_title[:80]}_{suffix}.json'
-    slug = _sanitize_slug(logical_doc_id.split(':', 1)[1])
-    return f'{slug}.json'
+            return f'{clean_title[:80]}_{id_digest}.json'
+    slug = _sanitize_slug(logical_doc_id.split(':', 1)[1], max_len=96)
+    return f'{slug}_{id_digest}.json' if slug else f'{id_digest}.json'
 
 
 def _fetch_seadb_records(
