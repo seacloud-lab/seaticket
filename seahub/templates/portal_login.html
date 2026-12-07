@@ -84,7 +84,7 @@
   }
 
   function sendCode(email) {
-    return fetch(`/api/v1/portal/${projectUuid}/external-login/send-code/`, {
+    return fetch('{% url "api-v1-portal-external-login-send-code" project_uuid=project_uuid %}', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrftoken },
       body: JSON.stringify({ email })
@@ -184,7 +184,7 @@
       return;
     }
 
-    fetch(`/api/v1/portal/${projectUuid}/external-login/verify/`, {
+    fetch('{% url "api-v1-portal-external-login-verify" project_uuid=project_uuid %}', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrftoken },
       body: JSON.stringify({ email, code, remember_me: rememberMeInput ? rememberMeInput.checked : false })

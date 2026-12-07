@@ -229,9 +229,9 @@ class TestPortalIssueCommentsView:
         project = real_project
         project_uuid = str(project.uuid)
         settings.ENABLE_PORTAL_DOMAIN = False
-        settings.SEAQA_WEB_SERVICE_URL = ''
+        settings.SEAQA_WEB_SERVICE_URL = 'https://support.example.com:9443'
         settings.SITE_ROOT = '/support/'
-        settings.ALLOWED_HOSTS = ['support.example.com']
+        settings.ALLOWED_HOSTS = ['*']
         settings.USE_X_FORWARDED_HOST = True
         settings.SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
         _set_portal_settings(project, portal_name='Acme Support', enable_send_email=False)
@@ -251,8 +251,8 @@ class TestPortalIssueCommentsView:
             f"/api/v1/portal/{project.uuid}/issues/42/comments/",
             data={'content': json.dumps({'text': 'More details'})},
             format='multipart',
-            HTTP_HOST='seaticket',
-            HTTP_X_FORWARDED_HOST='support.example.com:9443',
+            HTTP_HOST='evil.example.com',
+            HTTP_X_FORWARDED_HOST='evil.example.com:9443',
             HTTP_X_FORWARDED_PROTO='https',
         )
         request.user = project_creator

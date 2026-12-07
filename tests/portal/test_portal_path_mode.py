@@ -1,5 +1,5 @@
 import json
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -8,7 +8,8 @@ import pytest
 from django.core.cache import cache
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import Http404, HttpResponse
-from django.urls import resolve
+from django.template.loader import render_to_string
+from django.urls import include, path, resolve
 
 from seahub.portal.apis import (
     PortalCustomDomainTLSAskView, PortalCustomDomainVerificationView, PortalCustomDomainView,
@@ -110,6 +111,25 @@ def test_path_mode_my_issue_passes_next_to_login(factory, alias, real_project, s
     portal_path_view(factory.get(response.url), alias.prefix, 'login/')
     assert render.call_args.args[1] == 'portal_login.html'
     assert render.call_args.args[2]['next_url'] == detail_url
+
+
+@pytest.mark.parametrize('urlconf, site_root', [
+    ('seahub.urls', '/tickets/'),
+    ('seahub.portal_site_urls', '/'),
+])
+def test_portal_login_renders_code_urls_with_site_root(settings, urlconf, site_root):
+    settings.SITE_ROOT = site_root
+    root_urlconf = ModuleType('portal_login_test_urls')
+    root_urlconf.urlpatterns = [path(site_root.lstrip('/'), include(urlconf))]
+    settings.ROOT_URLCONF = root_urlconf
+
+    project_uuid = str(uuid4())
+    html = render_to_string('portal_login.html', {
+        'project_uuid': project_uuid, 'project_name': 'Portal', 'LANGUAGE_CODE': 'en',
+    })
+
+    for endpoint in ('send-code', 'verify'):
+        assert f"fetch('{site_root}api/v1/portal/{project_uuid}/external-login/{endpoint}/'" in html
 
 
 @pytest.mark.django_db

@@ -361,7 +361,7 @@ def test_portal_issue_reply_inserts_comment_and_updates_issue(auto_executed):
     updated_issue = seadb_api.update_rows.call_args.args[2][0]
     assert updated_issue['pk'] == 42
     assert updated_issue['row']['comment_count'] == 3
-    notify.assert_called_once_with(project, issue, reply_author, request=None if auto_executed else request)
+    notify.assert_called_once_with(project, issue, reply_author)
 
 
 def test_portal_issue_create_ticket_uses_portal_link_key():

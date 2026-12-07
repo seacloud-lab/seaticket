@@ -5,8 +5,7 @@ from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
-from django.core.exceptions import DisallowedHost
-from django.http.request import split_domain_port, validate_host
+from django.http.request import split_domain_port
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from dateutil.relativedelta import relativedelta
@@ -176,21 +175,13 @@ def _is_public_host(hostname):
     return address.is_global and not (address.is_multicast or address.is_reserved)
 
 
-def _get_issue_url(project_uuid, issue_id, *, request=None):
+def _get_issue_url(project_uuid, issue_id):
     use_domain = settings.ENABLE_PORTAL_DOMAIN
     origin = _parse_http_origin(settings.SEAQA_WEB_SERVICE_URL, require_public=not use_domain)
     if use_domain:
-        domain = get_preferred_portal_domain(project_uuid) if origin else ''
-        return urlunsplit((origin.scheme, domain, f'/my-issues/{issue_id}/', '', '')) if domain else ''
-
-    if not origin and request is not None:
-        try:
-            origin = _parse_http_origin(request.build_absolute_uri('/'))
-        except (DisallowedHost, ValueError):
-            return ''
-        allowed_hosts = [host for host in settings.ALLOWED_HOSTS if host != '*']
-        if origin and not validate_host(split_domain_port(origin.netloc)[0], allowed_hosts):
-            return ''
+        domain = get_preferred_portal_domain(project_uuid)
+        scheme = origin.scheme if origin else 'https'
+        return urlunsplit((scheme, domain, f'/my-issues/{issue_id}/', '', '')) if domain else ''
 
     if not origin or not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
         return ''
@@ -198,7 +189,7 @@ def _get_issue_url(project_uuid, issue_id, *, request=None):
     return urlunsplit((origin.scheme, origin.netloc, path, '', ''))
 
 
-def send_portal_issue_reply_notification(project, issue, reply_author, *, request=None):
+def send_portal_issue_reply_notification(project, issue, reply_author):
     if not IS_EMAIL_CONFIGURED or project.deleted or issue.get('deleted'):
         return
 
@@ -228,7 +219,7 @@ def send_portal_issue_reply_notification(project, issue, reply_author, *, reques
         if not submitter or not is_valid_email(submitter.email):
             return
 
-        issue_url = _get_issue_url(project_uuid, issue_id, request=request)
+        issue_url = _get_issue_url(project_uuid, issue_id)
         if not issue_url:
             logger.warning('Portal issue reply notification has no issue link.')
 
