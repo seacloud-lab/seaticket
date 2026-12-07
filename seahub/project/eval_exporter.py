@@ -1173,11 +1173,11 @@ class EvalExportAgentRunView(APIView):
                 if tname not in expected_tools:
                     expected_tools.append(tname)
                 if tname == 'suggest_assign_labels':
-                    labels = payload_obj.get('labels') or payload_obj.get('tags') or []
+                    labels = payload_obj.get('suggested_labels') or []
                     if labels:
                         tool_assertions[tname] = {'must_include_any': labels}
                 elif tname == 'suggest_modify_type':
-                    tval = payload_obj.get('type') or payload_obj.get('issue_type') or payload_obj.get('ticket_type')
+                    tval = payload_obj.get('suggested_type')
                     if tval:
                         tool_assertions[tname] = {'expected_type': str(tval)}
                 elif tname == 'suggest_reply':
@@ -1191,7 +1191,7 @@ class EvalExportAgentRunView(APIView):
                             'and avoid speculative promises or raw internal jargon.'
                         ),
                     }
-            elif act_status == 'canceled':
+            elif act_status == 'cancelled':
                 if tname not in forbidden_tools:
                     forbidden_tools.append(tname)
 
