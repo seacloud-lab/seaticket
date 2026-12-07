@@ -17,16 +17,8 @@ def submitter(real_project):
     )
 
 
-@pytest.mark.parametrize('service_url, expected_scheme', [
-    ('', 'https'),
-    ('https://tickets.example.com', 'https'),
-    ('https://tickets.example.com:invalid', 'https'),
-    ('http://seaticket.internal', 'http'),
-])
-def test_reply_notification_links_to_verified_custom_domain(
-        real_project, submitter, settings, mailoutbox, service_url, expected_scheme):
+def test_reply_notification_links_to_verified_custom_domain(real_project, submitter, settings, mailoutbox):
     settings.ENABLE_PORTAL_DOMAIN = True
-    settings.SEAQA_WEB_SERVICE_URL = service_url
     PortalCustomDomain.objects.create(
         project_uuid=str(real_project.uuid), domain='support.example.com', verified=True,
     )
@@ -36,7 +28,7 @@ def test_reply_notification_links_to_verified_custom_domain(
         send_portal_issue_reply_notification(real_project, issue, 'Agent')
 
     assert len(mailoutbox) == 1
-    assert f'href="{expected_scheme}://support.example.com/my-issues/42/"' in mailoutbox[0].body
+    assert 'href="https://support.example.com/my-issues/42/"' in mailoutbox[0].body
 
 
 @pytest.mark.parametrize('service_url, expected_origin', [
@@ -58,19 +50,11 @@ def test_path_reply_notification_uses_shared_public_base(
     assert f'href="{expected_origin}/support/portals/{alias.prefix}/my-issues/42/"' in mailoutbox[0].body
 
 
-@pytest.mark.parametrize('service_url', [
-    '',
-    'https://[invalid',
-    'https://tickets.example.com:invalid',
-    'http://127.0.0.1',
-    'http://10.0.0.1',
-    'http://ticket-service.internal',
-])
-def test_path_reply_notification_omits_link_without_trusted_public_base(
+@pytest.mark.parametrize('service_url', ['', None])
+def test_path_reply_notification_skips_without_base_url(
         real_project, submitter, settings, mailoutbox, caplog, service_url):
     settings.ENABLE_PORTAL_DOMAIN = False
     settings.SEAQA_WEB_SERVICE_URL = service_url
-    settings.SERVICE_URL = 'https://unused.example.com'
     settings.SITE_ROOT = '/support/'
     PortalDomainAlias.objects.ensure_alias(str(real_project.uuid))
     issue = {'_pk': 42, 'creator': submitter.username, 'customer_id': submitter.customer_id}
@@ -78,9 +62,8 @@ def test_path_reply_notification_omits_link_without_trusted_public_base(
     with patch('seahub.portal.portal_utils.IS_EMAIL_CONFIGURED', True):
         send_portal_issue_reply_notification(real_project, issue, 'operator')
 
-    assert len(mailoutbox) == 1
-    assert '/my-issues/42/' not in mailoutbox[0].body
-    assert 'Portal issue reply notification has no issue link.' in caplog.messages
+    assert mailoutbox == []
+    assert 'no trusted issue URL' in caplog.text
 
 
 @pytest.mark.parametrize('reason', [

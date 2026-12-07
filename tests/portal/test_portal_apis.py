@@ -223,15 +223,21 @@ class TestPortalIssuesView:
 
 class TestPortalIssueCommentsView:
 
-    @pytest.mark.parametrize('mail_error', [False, True])
+    @pytest.mark.parametrize('mail_error, service_url, allowed_hosts, expected_origin', [
+        (False, 'https://support.example.com:9443', ['reply.example.com'], 'https://support.example.com:9443'),
+        (True, 'https://support.example.com:9443', ['*'], 'https://support.example.com:9443'),
+        (False, '', ['reply.example.com'], None),
+        (False, '', ['*'], None),
+    ])
     def test_post_notifies_submitter_even_with_welcome_emails_disabled(
-            self, factory, project_creator, real_project, settings, mailoutbox, mail_error):
+            self, factory, project_creator, real_project, settings, mailoutbox,
+            mail_error, service_url, allowed_hosts, expected_origin):
         project = real_project
         project_uuid = str(project.uuid)
         settings.ENABLE_PORTAL_DOMAIN = False
-        settings.SEAQA_WEB_SERVICE_URL = 'https://support.example.com:9443'
+        settings.SEAQA_WEB_SERVICE_URL = service_url
         settings.SITE_ROOT = '/support/'
-        settings.ALLOWED_HOSTS = ['*']
+        settings.ALLOWED_HOSTS = allowed_hosts
         settings.USE_X_FORWARDED_HOST = True
         settings.SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
         _set_portal_settings(project, portal_name='Acme Support', enable_send_email=False)
@@ -251,8 +257,8 @@ class TestPortalIssueCommentsView:
             f"/api/v1/portal/{project.uuid}/issues/42/comments/",
             data={'content': json.dumps({'text': 'More details'})},
             format='multipart',
-            HTTP_HOST='evil.example.com',
-            HTTP_X_FORWARDED_HOST='evil.example.com:9443',
+            HTTP_HOST='reply.example.com',
+            HTTP_X_FORWARDED_HOST='reply.example.com:9443',
             HTTP_X_FORWARDED_PROTO='https',
         )
         request.user = project_creator
@@ -300,6 +306,11 @@ class TestPortalIssueCommentsView:
                 },
             },
         )
+        if not expected_origin:
+            send.assert_not_called()
+            assert not mailoutbox
+            return
+
         send.assert_called_once()
         if mail_error:
             assert not mailoutbox
@@ -310,7 +321,8 @@ class TestPortalIssueCommentsView:
             assert message.subject == 'Your issue has a new reply'
             assert message.content_subtype == 'html'
             assert '#42 Portal &lt;report&gt;' in message.body
-            assert f'href="https://support.example.com:9443/support/portals/{alias.prefix}/my-issues/42/"' in message.body
+            issue_path = f'/support/portals/{alias.prefix}/my-issues/42/'
+            assert f'href="{expected_origin}{issue_path}"' in message.body
             assert 'More details' not in message.body
 
     def test_failed_comment_insert_does_not_notify(self, factory, project_creator, real_project):

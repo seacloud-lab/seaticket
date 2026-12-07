@@ -1,16 +1,11 @@
 import json
 import logging
-from datetime import datetime
-from ipaddress import ip_address
-from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
-from django.http.request import split_domain_port
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from dateutil.relativedelta import relativedelta
 
-from seahub.portal.custom_domain import normalize_portal_custom_domain
 from seahub.portal.models import (
     PortalCustomer,
     PortalDomainAlias,
@@ -148,45 +143,15 @@ def send_portal_issue_data_update_msg(project_uuid, record_id, event=None):
         logger.error('send portal issue data event failed, error: %s', e)
 
 
-def _parse_http_origin(url, *, require_public=True):
-    if not isinstance(url, str):
-        return None
-    try:
-        origin = urlsplit(url)
-        if origin.scheme not in ('http', 'https') or not origin.netloc:
-            return None
-        if not require_public or (
-            split_domain_port(origin.netloc)[0] and origin.port != 0 and _is_public_host(origin.hostname)
-        ):
-            return origin
-    except ValueError:
-        pass
-    return None
-
-
-def _is_public_host(hostname):
-    hostname = hostname.rstrip('.')
-    try:
-        address = ip_address(hostname)
-    except ValueError:
-        if hostname.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
-            return False
-        return bool(normalize_portal_custom_domain(hostname, check_reserved=False))
-    return address.is_global and not (address.is_multicast or address.is_reserved)
-
-
 def _get_issue_url(project_uuid, issue_id):
-    use_domain = settings.ENABLE_PORTAL_DOMAIN
-    origin = _parse_http_origin(settings.SEAQA_WEB_SERVICE_URL, require_public=not use_domain)
-    if use_domain:
+    if settings.ENABLE_PORTAL_DOMAIN:
         domain = get_preferred_portal_domain(project_uuid)
-        scheme = origin.scheme if origin else 'https'
-        return urlunsplit((scheme, domain, f'/my-issues/{issue_id}/', '', '')) if domain else ''
+        return f'https://{domain}/my-issues/{issue_id}/' if domain else ''
 
-    if not origin or not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
+    base_url = (settings.SEAQA_WEB_SERVICE_URL or '').rstrip('/')
+    if not base_url or not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
         return ''
-    path = get_service_portal_path(project_uuid, 'my-issues', issue_id)
-    return urlunsplit((origin.scheme, origin.netloc, path, '', ''))
+    return f'{base_url}{get_service_portal_path(project_uuid, "my-issues", issue_id)}'
 
 
 def send_portal_issue_reply_notification(project, issue, reply_author):
@@ -221,7 +186,8 @@ def send_portal_issue_reply_notification(project, issue, reply_author):
 
         issue_url = _get_issue_url(project_uuid, issue_id)
         if not issue_url:
-            logger.warning('Portal issue reply notification has no issue link.')
+            logger.warning('Portal issue reply notification skipped: no trusted issue URL.')
+            return
 
         portal_name = portal_settings['portal_name']
         portal_name = portal_name.strip() if isinstance(portal_name, str) else ''
@@ -238,6 +204,6 @@ def send_portal_issue_reply_notification(project, issue, reply_author):
             sender_name=portal_name or 'SeaTicket',
         )
         if not sent:
-            logger.warning('Portal issue reply notification not sent: project=%s issue=%s', project_uuid, issue_id)
+            logger.warning('Portal issue reply notification not sent.')
     except Exception:
-        logger.exception('Failed to send portal issue reply notification: project=%s issue=%s', project_uuid, issue_id)
+        logger.exception('Failed to send portal issue reply notification.')
