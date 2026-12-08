@@ -205,5 +205,5 @@ def send_portal_issue_reply_notification(project, issue, reply_author):
         )
         if not sent:
             logger.warning('Portal issue reply notification not sent.')
-    except Exception:
-        logger.exception('Failed to send portal issue reply notification.')
+    except Exception as e:
+        logger.exception('Failed to send portal issue reply notification: %s', e)
