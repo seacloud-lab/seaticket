@@ -157,17 +157,27 @@ class SeafileEvalWriter:
         if resp.status_code == 404:
             return None
         if resp.status_code >= 400:
-            return None
+            raise RuntimeError(
+                f'Failed to get Seafile download link for {full_path} ({resp.status_code}): {resp.text[:200]}'
+            )
         try:
             download_link = resp.json()
-            if not isinstance(download_link, str) or not download_link.startswith('http'):
-                return None
-            content_resp = requests.get(download_link, timeout=self.timeout)
-            if content_resp.status_code == 200:
-                return content_resp.json()
-        except Exception:
+        except Exception as exc:
+            raise RuntimeError(f'Invalid JSON response for Seafile download link of {full_path}: {exc}') from exc
+        if not isinstance(download_link, str) or not download_link.startswith('http'):
+            raise RuntimeError(f'Invalid Seafile download link for {full_path}: {download_link!r}')
+
+        content_resp = requests.get(download_link, timeout=self.timeout)
+        if content_resp.status_code == 404:
             return None
-        return None
+        if content_resp.status_code != 200:
+            raise RuntimeError(
+                f'Failed to download Seafile JSON {full_path} ({content_resp.status_code}): {content_resp.text[:200]}'
+            )
+        try:
+            return content_resp.json()
+        except Exception as exc:
+            raise RuntimeError(f'Invalid JSON content in Seafile file {full_path}: {exc}') from exc
 
     def write_json(self, rel_path, payload):
         full_path = _safe_join_under_base(self.base_dir, rel_path)
