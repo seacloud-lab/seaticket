@@ -545,6 +545,35 @@ def _export_records(writer, seadb_api, corpus_id, project_uuid, source_type, con
     return paths, [record['logical_doc_id'] for _, record in records], skipped, scan
 
 
+def _normalize_project_uuid(project_uuid):
+    return str(project_uuid or '').replace('-', '').strip().lower()
+
+
+def _validate_corpus_project_binding(writer, corpus_id, project):
+    """Ensure a corpus is bound to a single source project before any writes.
+
+    Each project has its own auto-incrementing ticket/KB primary keys, so sharing one
+    corpus across multiple projects would cause logical_doc_id collisions (e.g. ticket:7).
+    Raises ValueError if corpus_meta.json is already bound to a different project.
+    """
+    rel_meta_path = f'corpora/{corpus_id}/corpus_meta.json'
+    existing_meta = writer.read_json_if_exists(rel_meta_path)
+    if existing_meta is None:
+        return None
+    if not isinstance(existing_meta, dict):
+        raise ValueError(f'Corpus "{corpus_id}" has invalid corpus_meta.json.')
+
+    existing_proj = _normalize_project_uuid(existing_meta.get('source_project_uuid'))
+    current_proj = _normalize_project_uuid(project.uuid)
+    if existing_proj and existing_proj != current_proj:
+        raise ValueError(
+            f'Corpus "{corpus_id}" is already bound to project '
+            f'"{existing_meta.get("source_project_uuid")}" (got "{project.uuid}"). '
+            'Each corpus belongs to a single project; choose a different corpus_id.'
+        )
+    return existing_meta
+
+
 def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used):
     rel_meta_path = f'corpora/{corpus_id}/corpus_meta.json'
     meta = writer.read_json_if_exists(rel_meta_path)
@@ -563,6 +592,7 @@ def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
             tags_rows = []
         meta = {
             'corpus_id': corpus_id,
+            'source_project_uuid': str(project.uuid),
             'description': f'Exported from project {project.project_name}',
             'project_settings': {
                 'lang': proj_settings.get('lang', 'zh-cn'),
@@ -571,6 +601,15 @@ def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
             'tags': tags_rows,
             'connections': [],
         }
+    else:
+        existing_proj = _normalize_project_uuid(meta.get('source_project_uuid'))
+        current_proj = _normalize_project_uuid(project.uuid)
+        if existing_proj and existing_proj != current_proj:
+            raise ValueError(
+                f'Corpus "{corpus_id}" is already bound to project '
+                f'"{meta.get("source_project_uuid")}" (got "{project.uuid}").'
+            )
+        meta.setdefault('source_project_uuid', str(project.uuid))
 
     existing_keys = {c.get('connection_key') for c in meta.get('connections') or [] if isinstance(c, dict)}
     for conn in connections_used:
@@ -757,6 +796,7 @@ class EvalExportChatView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         try:
+            _validate_corpus_project_binding(writer, corpus_id, project)
             existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, export_type)
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
@@ -926,6 +966,11 @@ class EvalExportRecordsView(APIView):
             writer = SeafileEvalWriter()
         except ValueError as e:
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
+
+        try:
+            _validate_corpus_project_binding(writer, corpus_id, project)
+        except ValueError as e:
+            return api_error(status.HTTP_409_CONFLICT, str(e))
 
         overwrite = bool(request.data.get('overwrite', False))
         seadb_api = SeaDBAPI()
@@ -1140,6 +1185,7 @@ class EvalExportAgentRunView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         try:
+            _validate_corpus_project_binding(writer, corpus_id, project)
             existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, 'agent')
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
