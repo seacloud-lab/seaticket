@@ -257,6 +257,7 @@ SUGGESTIONS_STATUS_FAILED = 'failed'
 LOG_STATUS_PROCESSED = 'processed'
 LOG_STATUS_UNPROCESSED = 'unprocessed'
 LOG_STATUS = (LOG_STATUS_PROCESSED, LOG_STATUS_UNPROCESSED)
+PORTAL_EMAIL_STATUS_UNAVAILABLE = 'unavailable'
 AGENT_LOG_CURSOR_SALT = 'seahub.project.agent.logs'
 
 
@@ -348,7 +349,12 @@ def _query_run_status_counts(seadb_api, project_uuid, summary_rows):
     params = []
     for row in summary_rows:
         key = (row.get('owner_source_id', ''), row.get('owner_source_type', ''))
-        counts[key] = {'incomplete_runs': 0, 'open_suggestion_runs': 0, 'resolved_runs': 0}
+        counts[key] = {
+            'num_of_runs': 0,
+            'incomplete_runs': 0,
+            'open_suggestion_runs': 0,
+            'resolved_runs': 0,
+        }
         owner_filters.append("(`owner_source_id` = ? AND `owner_source_type` = ?)")
         params.extend([key[0], key[1]])
     if not owner_filters:
@@ -369,6 +375,7 @@ def _query_run_status_counts(seadb_api, project_uuid, summary_rows):
         if key not in counts:
             continue
         bucket_size = int(row.get('bucket_size') or 0)
+        counts[key]['num_of_runs'] += bucket_size
         run_status = str(row.get('status') or '').strip()
         if run_status == RUN_STATUS_FAILED:
             failed_owners.add(key)
@@ -516,6 +523,29 @@ def _build_agent_logs(summary_rows, status_counts):
             }),
         })
     return logs
+
+
+def get_portal_email_processing_statuses(seadb_api, project_uuid, source_ids):
+    """Match the agent log badge: every run settled and no open suggestion."""
+    statuses = dict.fromkeys(source_ids, LOG_STATUS_UNPROCESSED)
+    source_type = ConnectionType.EMAIL.value
+    batch_size = 1000
+    for offset in range(0, len(source_ids), batch_size):
+        batch = source_ids[offset:offset + batch_size]
+        summary_rows = [
+            {'owner_source_id': source_id, 'owner_source_type': source_type}
+            for source_id in batch
+        ]
+        try:
+            counts = _query_run_status_counts(seadb_api, project_uuid, summary_rows)
+            for source_id in batch:
+                if _calculate_log_status(counts[(source_id, source_type)]) == LOG_STATUS_PROCESSED:
+                    statuses[source_id] = LOG_STATUS_PROCESSED
+        except Exception:
+            logger.exception('Failed to load portal email statuses for project %s at batch offset %s', project_uuid, offset)
+            statuses.update(dict.fromkeys(batch, PORTAL_EMAIL_STATUS_UNAVAILABLE))
+
+    return statuses
 
 
 def _is_matched_log_status(log, log_status):

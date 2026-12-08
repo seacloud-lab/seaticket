@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 from django.core import signing
 import pytest
+from requests.exceptions import ReadTimeout
 
 from seahub.project.agent.utils import (
     RegenerationValidationError,
@@ -15,6 +16,7 @@ from seahub.project.agent.utils import (
     _refresh_run_suggestions_status,
     cancel_agent_log_pending_actions,
     get_agent_log_runs,
+    get_portal_email_processing_statuses,
     list_agent_logs,
     populate_email_reply_defaults,
     validate_materialize_suggestions,
@@ -336,10 +338,102 @@ def test_query_run_status_counts_buckets_incomplete_runs_first():
     ])
 
     assert counts[('42', 'ticket')] == {
+        'num_of_runs': 5,
         'incomplete_runs': 2,
         'open_suggestion_runs': 0,
         'resolved_runs': 3,
     }
+
+
+def test_portal_email_processing_status_matches_agent_log_rule(limited_seadb):
+    api, connection = limited_seadb
+    runs_table = SchemaTables.AGENT_RUNS.table_name()
+    actions_table = SchemaTables.AGENT_ACTIONS.table_name()
+    connection.execute(f'DELETE FROM `{runs_table}`')
+    connection.execute(f'DELETE FROM `{actions_table}`')
+    connection.executemany(
+        f'INSERT INTO `{runs_table}` '
+        '(`_pk`, `owner_source_id`, `owner_source_type`, `status`, `suggestions_status`) '
+        'VALUES (?, ?, ?, ?, ?)',
+        [
+            (1, '2_9', 'email', 'completed', 'resolved'),
+            (2, '3_9', 'email', 'running', 'none'),
+            (3, '2_10', 'email', 'completed', 'pending'),
+            (4, '2_11', 'email', 'completed', 'none'),
+            (5, '2_12', 'email', 'failed', 'pending'),
+            (6, '2_13', 'github_issue', 'completed', 'resolved'),
+            (7, '2_12', 'email', 'completed', 'resolved'),
+            (8, '2_11', 'email', 'failed', 'none'),
+            (9, '3_9', 'email', 'completed', 'none'),
+            (10, '3_9', 'email', 'running', 'none'),
+        ],
+    )
+    # A failed run's stored suggestions_status is a placeholder; its actions decide.
+    connection.execute(
+        f'INSERT INTO `{actions_table}` (`_pk`, `run_id`, `status`, `action_type`) '
+        'VALUES (?, ?, ?, ?)',
+        [1, 5, 'pending', 'suggestion'],
+    )
+    statuses = get_portal_email_processing_statuses(api, 'project-1', [
+        '2_9', '3_9', '2_10', '2_11', '2_12', '2_13', '2_14',
+    ])
+    assert statuses == {
+        '2_9': 'processed',
+        '3_9': 'unprocessed',
+        '2_10': 'unprocessed',
+        '2_11': 'processed',
+        '2_12': 'unprocessed',
+        '2_13': 'unprocessed',
+        '2_14': 'unprocessed',
+    }
+    assert api.query_rows.call_count == 3
+    failed_run_query = api.query_rows.call_args_list[1]
+    owner_filter = '(`owner_source_id` = ? AND `owner_source_type` = ?)'
+    assert f"AND ({owner_filter} OR {owner_filter})" in failed_run_query.args[1]
+    assert failed_run_query.kwargs['params'] == ['2_11', 'email', '2_12', 'email']
+    assert api.update_rows.call_count == 0
+
+
+def test_portal_email_processing_status_queries_1000_emails_in_one_batch():
+    source_ids = [f'2_{thread_id}' for thread_id in range(1, 1001)]
+    api = Mock()
+    api.query_rows.return_value = {'results': []}
+
+    statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
+
+    assert statuses == dict.fromkeys(source_ids, 'unprocessed')
+    api.query_rows.assert_called_once()
+    owner_filter = '(`owner_source_id` = ? AND `owner_source_type` = ?)'
+    assert ' OR '.join([owner_filter] * 1000) in api.query_rows.call_args.args[1]
+    assert api.query_rows.call_args.kwargs['params'] == [
+        param for source_id in source_ids for param in (source_id, 'email')
+    ]
+
+
+def test_portal_email_processing_status_keeps_successful_batches_on_timeout():
+    source_ids = [f'2_{thread_id}' for thread_id in range(1, 2002)]
+    api = Mock()
+    api.query_rows.side_effect = [
+        {'results': [{
+            'owner_source_id': source_ids[0], 'owner_source_type': 'email',
+            'status': 'completed', 'suggestions_status': 'none', 'bucket_size': 1,
+        }]},
+        ReadTimeout('Run query timed out'),
+        {'results': [{
+            'owner_source_id': source_ids[-1], 'owner_source_type': 'email',
+            'status': 'completed', 'suggestions_status': 'none', 'bucket_size': 1,
+        }]},
+    ]
+
+    statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
+
+    assert [statuses[source_id] for source_id in source_ids] == (
+        ['processed'] + ['unprocessed'] * 999 + ['unavailable'] * 1000 + ['processed']
+    )
+    assert [call.kwargs['params'] for call in api.query_rows.call_args_list] == [
+        [param for source_id in batch for param in (source_id, 'email')]
+        for batch in (source_ids[:1000], source_ids[1000:2000], source_ids[2000:])
+    ]
 
 
 @pytest.mark.parametrize('completed_runs', [0, 1])
