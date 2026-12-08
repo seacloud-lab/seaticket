@@ -574,9 +574,12 @@ def _validate_corpus_project_binding(writer, corpus_id, project):
     return existing_meta
 
 
-def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used):
+_UNSET = object()
+
+
+def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used, existing_meta=_UNSET):
     rel_meta_path = f'corpora/{corpus_id}/corpus_meta.json'
-    meta = writer.read_json_if_exists(rel_meta_path)
+    meta = writer.read_json_if_exists(rel_meta_path) if existing_meta is _UNSET else existing_meta
     if not isinstance(meta, dict):
         try:
             proj_settings = json.loads(project.settings) if project.settings else {}
@@ -968,18 +971,20 @@ class EvalExportRecordsView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         try:
-            _validate_corpus_project_binding(writer, corpus_id, project)
+            existing_corpus_meta = _validate_corpus_project_binding(writer, corpus_id, project)
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
 
         overwrite = bool(request.data.get('overwrite', False))
         seadb_api = SeaDBAPI()
+        _upsert_corpus_meta(
+            writer, corpus_id, project, seadb_api, [conn] if conn else [],
+            existing_meta=existing_corpus_meta,
+        )
         uploaded_paths, doc_ids, skipped_doc_ids, scan_state = _export_records(
             writer, seadb_api, corpus_id, project.uuid, source_type, conn,
             overwrite=overwrite, record_ids=record_ids, limit=limit, cursor_pk=cursor_pk,
         )
-
-        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, [conn] if conn else [])
 
         return Response({
             'success': True,
