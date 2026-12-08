@@ -943,7 +943,7 @@ class EvalExportRecordsView(APIView):
         connection_id = request.data.get('connection_id')
         record_ids = request.data.get('record_ids')
         raw_limit = request.data.get('limit', 20)
-        if isinstance(raw_limit, bool):
+        if isinstance(raw_limit, (bool, float)):
             return api_error(status.HTTP_400_BAD_REQUEST, 'limit must be a positive integer.')
         try:
             limit = int(raw_limit)
