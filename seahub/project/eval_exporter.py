@@ -6,10 +6,12 @@ import json
 import logging
 import posixpath
 import re
+from contextlib import contextmanager
 from urllib.parse import urlparse
 
 import requests
 from django.conf import settings
+from django.db import connection as django_db
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
@@ -135,15 +137,13 @@ class SeafileEvalWriter:
             params={'path': full_dir, 'type': 'f', 'recursive': 0},
             timeout=self.timeout,
         )
-        if resp.status_code == 404 or resp.status_code >= 400:
+        if resp.status_code == 404:
             return set()
-        try:
-            data = resp.json()
-        except Exception:
-            return set()
+        resp.raise_for_status()
+        data = resp.json()
         dirent_list = data.get('dirent_list') if isinstance(data, dict) else data
         if not isinstance(dirent_list, list):
-            return set()
+            raise ValueError(f'Unexpected Seafile directory listing for {full_dir}')
         return {
             str(item.get('name'))
             for item in dirent_list
@@ -354,16 +354,6 @@ def _strip_internal_seadb_fields(row):
     return cleaned
 
 
-_TITLE_FILENAME_SOURCE_TYPES = {
-    ExtraSourceType.TICKET.value,
-    ExtraSourceType.KNOWLEDGE_BASE.value,
-    ConnectionType.GITHUB_ISSUE.value,
-    ConnectionType.DISCOURSE_FORUM.value,
-    ConnectionType.EMAIL.value,
-    ConnectionType.GENERAL_TASK.value,
-}
-
-
 def _readable_filename_part(text, max_len=40):
     """Sanitize human-readable text (keeping CJK/ASCII) into a safe filename segment."""
     cleaned = re.sub(r'[/\\:*?"<>|\r\n\t\s]+', '_', str(text or '').strip())
@@ -373,15 +363,24 @@ def _readable_filename_part(text, max_len=40):
     return cleaned[:max_len].rstrip('._- ')
 
 
-def _record_filename(logical_doc_id, source_type=None, title=None, pk=None):
-    st = source_type or logical_doc_id.split(':', 1)[0]
-    id_digest = hashlib.sha256(str(logical_doc_id).encode('utf-8')).hexdigest()[:12]
-    if st in _TITLE_FILENAME_SOURCE_TYPES:
-        clean_title = _UNSAFE_DIRNAME_RE.sub('_', re.sub(r'[\r\n\t]+', ' ', str(title or '')).strip()).strip('. ')
-        if clean_title and clean_title not in ('.', '..'):
-            return f'{clean_title[:80]}_{id_digest}.json'
-    slug = _sanitize_slug(logical_doc_id.split(':', 1)[1], max_len=96)
-    return f'{slug}_{id_digest}.json' if slug else f'{id_digest}.json'
+def _record_filename(logical_doc_id, title, filenames_by_key):
+    source_type, business_key = logical_doc_id.split(':', 1)
+    label = _readable_filename_part(title, max_len=80)
+    if source_type == ExtraSourceType.TICKET.value:
+        key = business_key
+        prefix = f'ticket-{key}' + ('_' if label else '')
+        suffix = '.json'
+    else:
+        key = hashlib.sha256(logical_doc_id.encode('utf-8')).hexdigest()[:24]
+        label = label or _readable_filename_part(business_key, max_len=80)
+        prefix = f'{source_type}_'
+        suffix = f'__{key}.json'
+
+    if key not in filenames_by_key:
+        max_label_bytes = 255 - len(prefix + suffix)
+        label = label.encode('utf-8')[:max_label_bytes].decode('utf-8', errors='ignore')
+        filenames_by_key[key] = f'{prefix}{label}{suffix}'
+    return filenames_by_key[key]
 
 
 def _fetch_seadb_records(
@@ -391,13 +390,24 @@ def _fetch_seadb_records(
     connection,
     record_ids=None,
     limit=20,
-    skip_filenames=None,
+    existing_filenames=None,
+    overwrite=False,
     cursor_pk=None,
     return_scan_state=False,
 ):
     conn_id = None if source_type in SUPPORTED_EVAL_EXTRA_TYPES else connection.id
     table_name, sub_table, sub_key, fk_pair = _table_and_subtable(source_type, conn_id)
-    skip_set = set(skip_filenames or ())
+    existing_filenames = existing_filenames or set()
+    skip_set = set() if overwrite else existing_filenames
+    if source_type == ExtraSourceType.TICKET.value:
+        filename_pattern = re.compile(r'ticket-([0-9]+)(?:_.*)?\.json')
+    else:
+        filename_pattern = re.compile(re.escape(source_type) + r'_.*__([0-9a-f]{24})\.json')
+    filenames_by_key = {}
+    for name in existing_filenames:
+        match = filename_pattern.fullmatch(name)
+        if match:
+            filenames_by_key[match[1]] = name
 
     selected_rows = []
     skipped_doc_ids = []
@@ -414,7 +424,7 @@ def _fetch_seadb_records(
         rows = (seadb_api.query_rows(project_uuid, sql, convert_keys=True) or {}).get('results') or []
         for row in rows:
             doc_id = _build_logical_doc_id(source_type, row, connection=connection)
-            fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=row.get('_pk'))
+            fname = _record_filename(doc_id, row.get('title'), filenames_by_key)
             if fname in skip_set:
                 skipped_doc_ids.append(doc_id)
             else:
@@ -445,7 +455,7 @@ def _fetch_seadb_records(
                 scanned += 1
                 last_scanned_pk = row.get('_pk')
                 doc_id = _build_logical_doc_id(source_type, row, connection=connection)
-                fname = _record_filename(doc_id, source_type=source_type, title=row.get('title'), pk=last_scanned_pk)
+                fname = _record_filename(doc_id, row.get('title'), filenames_by_key)
                 if fname in skip_set:
                     skipped_doc_ids.append(doc_id)
                     continue
@@ -497,6 +507,32 @@ def _fetch_seadb_records(
     if return_scan_state:
         return exported, skipped_doc_ids, scan_state
     return exported, skipped_doc_ids
+
+
+@contextmanager
+def _lock_record_exports(writer, directory):
+    # Serialize the initial filename choice across web workers exporting to this corpus.
+    lock_name = hashlib.sha256(f'eval-export/{writer.server}{writer.base_dir}/{directory}'.encode()).hexdigest()
+    with django_db.cursor() as cursor:
+        cursor.execute('SELECT GET_LOCK(%s, %s)', [lock_name, writer.timeout])
+        if cursor.fetchone()[0] != 1:
+            raise RuntimeError(f'Could not acquire record export lock for {directory}')
+        try:
+            yield
+        finally:
+            cursor.execute('SELECT RELEASE_LOCK(%s)', [lock_name])
+
+
+def _export_records(writer, seadb_api, corpus_id, project_uuid, source_type, conn, *, overwrite, **selection):
+    directory = f'corpora/{corpus_id}/records/{_records_subdir_name(source_type, conn)}'
+    with _lock_record_exports(writer, directory):
+        existing = writer.list_filenames(directory)
+        records, skipped, scan = _fetch_seadb_records(
+            seadb_api, project_uuid, source_type, conn, existing_filenames=existing,
+            overwrite=overwrite, return_scan_state=True, **selection,
+        )
+        paths = [writer.write_json(f'{directory}/{name}', record) for name, record in records]
+    return paths, [record['logical_doc_id'] for _, record in records], skipped, scan
 
 
 def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used):
@@ -739,7 +775,6 @@ class EvalExportChatView(APIView):
         expected_doc_ids = []
         uploaded_record_paths = []
         skipped_doc_ids = []
-        existing_cache = {}
         for (source_type, conn_id), rec_ids in grouped.items():
             conn = None
             if conn_id is not None:
@@ -747,22 +782,14 @@ class EvalExportChatView(APIView):
                 if not conn:
                     continue
                 connections_used.append(conn)
-            subdir = _records_subdir_name(source_type, conn)
-            if not overwrite and subdir not in existing_cache:
-                existing_cache[subdir] = writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
-            skip_set = set() if overwrite else existing_cache[subdir]
-            records, skipped = _fetch_seadb_records(
-                seadb_api, project.uuid, source_type, conn, record_ids=rec_ids, skip_filenames=skip_set
+            paths, doc_ids, skipped, _ = _export_records(
+                writer, seadb_api, corpus_id, project.uuid, source_type, conn,
+                overwrite=overwrite, record_ids=rec_ids,
             )
             skipped_doc_ids.extend(skipped)
             expected_doc_ids.extend(skipped)
-            for filename, rec in records:
-                rel_path = f"corpora/{corpus_id}/records/{subdir}/{filename}"
-                uploaded_path = writer.write_json(rel_path, rec)
-                uploaded_record_paths.append(uploaded_path)
-                expected_doc_ids.append(rec['logical_doc_id'])
-                if not overwrite:
-                    existing_cache[subdir].add(filename)
+            expected_doc_ids.extend(doc_ids)
+            uploaded_record_paths.extend(paths)
 
         _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
@@ -837,7 +864,10 @@ class EvalExportChatView(APIView):
 
 
 class EvalExportRecordsView(APIView):
-    """Org Admin endpoint: batch-export connection or extra-source records to Seafile /eval_datasets/corpora."""
+    """Batch-export records to a Seafile corpus. Filenames retain the first exported title.
+
+    A repeat export of the same logical ID skips the record or updates it in place with overwrite=true.
+    """
 
     authentication_classes = (TokenAuthentication, SessionAuthentication)
     permission_classes = (IsAuthenticated, IsOrgAdmin)
@@ -888,27 +918,11 @@ class EvalExportRecordsView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         overwrite = bool(request.data.get('overwrite', False))
-        subdir = _records_subdir_name(source_type, conn)
-        skip_set = set() if overwrite else writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
-
         seadb_api = SeaDBAPI()
-        records, skipped_doc_ids, scan_state = _fetch_seadb_records(
-            seadb_api,
-            project.uuid,
-            source_type,
-            conn,
-            record_ids=record_ids,
-            limit=limit,
-            skip_filenames=skip_set,
-            cursor_pk=cursor_pk,
-            return_scan_state=True,
+        uploaded_paths, doc_ids, skipped_doc_ids, scan_state = _export_records(
+            writer, seadb_api, corpus_id, project.uuid, source_type, conn,
+            overwrite=overwrite, record_ids=record_ids, limit=limit, cursor_pk=cursor_pk,
         )
-        uploaded_paths = []
-        doc_ids = []
-        for filename, rec in records:
-            rel_path = f"corpora/{corpus_id}/records/{subdir}/{filename}"
-            uploaded_paths.append(writer.write_json(rel_path, rec))
-            doc_ids.append(rec['logical_doc_id'])
 
         _upsert_corpus_meta(writer, corpus_id, project, seadb_api, [conn] if conn else [])
 
@@ -1074,7 +1088,7 @@ class EvalExportAgentRunView(APIView):
                 return api_error(status.HTTP_404_NOT_FOUND, 'Trigger connection not found.')
 
         trig_records, _ = _fetch_seadb_records(
-            seadb_api, project.uuid, source_type, trigger_conn, record_ids=[rec_id], skip_filenames=set()
+            seadb_api, project.uuid, source_type, trigger_conn, record_ids=[rec_id]
         )
         if not trig_records:
             return api_error(status.HTTP_404_NOT_FOUND, 'Trigger record not found in SeaDB.')
@@ -1164,7 +1178,6 @@ class EvalExportAgentRunView(APIView):
         ref_doc_ids = []
         uploaded_record_paths = []
         skipped_doc_ids = []
-        existing_cache = {}
         for (st, cid), rids in grouped.items():
             conn = None
             if cid is not None:
@@ -1172,21 +1185,14 @@ class EvalExportAgentRunView(APIView):
                 if not conn:
                     continue
                 connections_used.append(conn)
-            subdir = _records_subdir_name(st, conn)
-            if not overwrite and subdir not in existing_cache:
-                existing_cache[subdir] = writer.list_filenames(f'corpora/{corpus_id}/records/{subdir}')
-            skip_set = set() if overwrite else existing_cache[subdir]
-            recs, skipped = _fetch_seadb_records(
-                seadb_api, project.uuid, st, conn, record_ids=rids, skip_filenames=skip_set
+            paths, doc_ids, skipped, _ = _export_records(
+                writer, seadb_api, corpus_id, project.uuid, st, conn,
+                overwrite=overwrite, record_ids=rids,
             )
             skipped_doc_ids.extend(skipped)
             ref_doc_ids.extend(skipped)
-            for fname, rec in recs:
-                rel_path = f'corpora/{corpus_id}/records/{subdir}/{fname}'
-                uploaded_record_paths.append(writer.write_json(rel_path, rec))
-                ref_doc_ids.append(rec['logical_doc_id'])
-                if not overwrite:
-                    existing_cache[subdir].add(fname)
+            ref_doc_ids.extend(doc_ids)
+            uploaded_record_paths.extend(paths)
 
         _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
