@@ -610,14 +610,18 @@ def _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used,
             ).get('results') or []
         except Exception:
             tags_rows = []
+        agent_settings = proj_settings.get('agent') if isinstance(proj_settings.get('agent'), dict) else {}
+        exported_project_settings = {
+            'lang': proj_settings.get('lang', 'zh-cn'),
+            'prompt': proj_settings.get('prompt', ''),
+        }
+        if agent_settings.get('ticket_rules') is not None:
+            exported_project_settings['agent'] = {'ticket_rules': agent_settings['ticket_rules']}
         meta = {
             'corpus_id': corpus_id,
             'source_project_uuid': str(project.uuid),
             'description': f'Exported from project {project.project_name}',
-            'project_settings': {
-                'lang': proj_settings.get('lang', 'zh-cn'),
-                'prompt': proj_settings.get('prompt', ''),
-            },
+            'project_settings': exported_project_settings,
             'tags': tags_rows,
             'connections': [],
         }
