@@ -828,21 +828,46 @@ class EvalExportChatView(APIView):
         expected_doc_ids = []
         uploaded_record_paths = []
         skipped_doc_ids = []
+        missing_references = []
         for (source_type, conn_id), rec_ids in grouped.items():
+            unique_rec_ids = list(dict.fromkeys(rec_ids))
             conn = None
             if conn_id is not None:
                 conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, conn_id)
                 if not conn:
+                    for rid in unique_rec_ids:
+                        missing_references.append({
+                            'source_type': source_type,
+                            'connection_id': conn_id,
+                            'record_id': rid,
+                            'reason': 'connection_not_found',
+                        })
                     continue
                 connections_used.append(conn)
             paths, doc_ids, skipped, _ = _export_records(
                 writer, seadb_api, corpus_id, project.uuid, source_type, conn,
-                overwrite=overwrite, record_ids=rec_ids,
+                overwrite=overwrite, record_ids=unique_rec_ids,
             )
+            found_count = len(doc_ids) + len(skipped)
+            if found_count < len(unique_rec_ids):
+                missing_references.append({
+                    'source_type': source_type,
+                    'connection_id': conn_id,
+                    'requested_record_ids': unique_rec_ids,
+                    'exported_or_existing_count': found_count,
+                    'missing_count': len(unique_rec_ids) - found_count,
+                    'reason': 'record_not_found',
+                })
             skipped_doc_ids.extend(skipped)
             expected_doc_ids.extend(skipped)
             expected_doc_ids.extend(doc_ids)
             uploaded_record_paths.extend(paths)
+
+        if export_type == 'retrieval' and not expected_doc_ids:
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                'None of the referenced source records could be exported; cannot create an empty retrieval case.',
+            )
 
         _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
@@ -913,6 +938,7 @@ class EvalExportChatView(APIView):
             'exported_records_count': len(uploaded_record_paths),
             'skipped_existing_count': len(skipped_doc_ids),
             'exported_doc_ids': expected_doc_ids,
+            'missing_references': missing_references,
         }, status=status.HTTP_200_OK)
 
 
