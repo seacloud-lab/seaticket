@@ -778,19 +778,40 @@ class EvalExportChatView(APIView):
         if not assistant_msg:
             return api_error(status.HTTP_404_NOT_FOUND, 'Assistant message not found.')
 
+        assistant_idx = messages.index(assistant_msg)
+        user_msg = None
         user_query = ''
         for msg in messages:
             if msg.message_id == assistant_msg.message_id and msg.role == 'user':
+                user_msg = msg
                 user_query = str(msg.content or '').strip()
                 break
         if not user_query:
-            idx = messages.index(assistant_msg)
-            for prev in reversed(messages[:idx]):
+            for prev in reversed(messages[:assistant_idx]):
                 if prev.role == 'user' and prev.content:
+                    user_msg = prev
                     user_query = str(prev.content).strip()
                     break
         if not user_query:
             return api_error(status.HTTP_400_BAD_REQUEST, 'Cannot locate user query for this message.')
+
+        if user_msg and user_msg.to_dict().get('attachments'):
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                'Cannot export chat turn with attachments: evaluation replay currently supports text-only conversations.',
+            )
+        if export_type == 'chat':
+            for prev in messages[:assistant_idx]:
+                if prev.message_id == assistant_msg.message_id:
+                    continue
+                if not getattr(prev, 'as_context', True):
+                    continue
+                if prev.to_dict().get('attachments'):
+                    return api_error(
+                        status.HTTP_400_BAD_REQUEST,
+                        'Cannot export chat turn whose conversation history contains attachments: '
+                        'evaluation replay currently supports text-only conversations.',
+                    )
 
         msg_dict = assistant_msg.to_dict()
         thought_process = ChatMessageThoughtProcess.objects.get_thought_process_from_session_uuid_and_message_id(
