@@ -5766,8 +5766,8 @@ msgid "Email notifications"
 msgstr "邮件通知"
 
 #: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:50
-msgid "Send issue reply emails"
-msgstr "发送问题回复通知邮件"
+msgid "Send an email notification to the user when someone replies to their reported issue"
+msgstr "当有人回复用户提交的问题时，向该用户发送邮件通知"
 
 #: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:35
 msgid "Automatically send a welcome email when a user is added to the portal"

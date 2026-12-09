@@ -47,7 +47,7 @@ const Main = ({
               onContentChange();
               callback({ enable_issue_reply_email: newValue });
             }}
-            placeholder={gettext('Send issue reply emails')}
+            placeholder={gettext('Send an email notification to the user when someone replies to their reported issue')}
           />
         )}
       </SaveStatus>
