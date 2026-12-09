@@ -34,7 +34,8 @@ const MessageOperations = ({ getAIReply, projectUuid, sessionId, messageId, dbMe
     }
 
     const defaultCorpus = window.localStorage.getItem(EVAL_CORPUS_STORAGE_KEY) || 'seafile_v1';
-    const defaultDataset = window.localStorage.getItem(EVAL_DATASET_STORAGE_KEY) || (cleanType === 'chat' ? 'chat_v1' : 'retrieval_v1');
+    const datasetStorageKey = `${EVAL_DATASET_STORAGE_KEY}_${cleanType}`;
+    const defaultDataset = window.localStorage.getItem(datasetStorageKey) || (cleanType === 'chat' ? 'chat_v1' : 'retrieval_v1');
     const corpusId = window.prompt('Target Corpus ID (under corpora/):', defaultCorpus);
     if (!corpusId || !corpusId.trim()) return;
     const datasetId = window.prompt('Target Dataset ID (under datasets/):', defaultDataset);
@@ -44,7 +45,7 @@ const MessageOperations = ({ getAIReply, projectUuid, sessionId, messageId, dbMe
     const cleanDataset = datasetId.trim();
     window.localStorage.setItem(EVAL_CHAT_EXPORT_TYPE_KEY, cleanType);
     window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
-    window.localStorage.setItem(EVAL_DATASET_STORAGE_KEY, cleanDataset);
+    window.localStorage.setItem(datasetStorageKey, cleanDataset);
 
     let aiReply = '';
     try {
