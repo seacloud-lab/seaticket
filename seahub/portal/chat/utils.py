@@ -356,7 +356,6 @@ def build_portal_message_result(ai_result, project_uuid, session_uuid, message_i
             'user_message_id': user_message.id,
             'ai_reply_message_id': ai_reply_message.id
         })
-        ai_result.pop('sources', None)
         ai_result.pop('thought_process', None)
     except Exception as e:
         logger.warning(f'Failure to record portal messages to db: {e}')
