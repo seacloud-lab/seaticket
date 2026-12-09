@@ -694,18 +694,22 @@ def _extract_record_identities_from_chat(sources, thought_process):
         for action in thought_process.get('actions') or []:
             if not isinstance(action, dict):
                 continue
-            raw_result = action.get('result') or ''
-            for line in str(raw_result).splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    parsed = json.loads(line)
-                except Exception:
-                    continue
+            raw_result = action.get('result')
+            parsed_blocks = []
+            if isinstance(raw_result, (dict, list)):
+                parsed_blocks.append(raw_result)
+            elif isinstance(raw_result, str) and raw_result.strip():
+                fenced = re.findall(r'```(?:json)?\s*\n(.*?)```', raw_result, flags=re.DOTALL)
+                candidates = fenced if fenced else [raw_result.strip()]
+                for chunk in candidates:
+                    try:
+                        parsed_blocks.append(json.loads(chunk.strip()))
+                    except Exception:
+                        continue
+            for parsed in parsed_blocks:
                 items = parsed if isinstance(parsed, list) else [parsed]
                 for item in items:
-                    if isinstance(item, dict):
+                    if isinstance(item, dict) and not item.get('error') and not item.get('notice'):
                         _add(
                             item.get('type') or item.get('source_type'),
                             item.get('connection_id'),
