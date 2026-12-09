@@ -1328,6 +1328,7 @@ class EvalExportAgentRunView(APIView):
             and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
             for act in action_rows
         )
+        extra_non_analysis_doc_ids = set()
         for act in action_rows:
             if (
                 act.get('action_type') == 'suggestion'
@@ -1348,9 +1349,11 @@ class EvalExportAgentRunView(APIView):
                 if isinstance(rel_t, dict):
                     rel_t = rel_t.get('record_id') or rel_t.get('_pk') or rel_t.get('id')
                 if rel_t is not None and str(rel_t).strip().isdigit():
-                    target_key = (ExtraSourceType.TICKET.value, None, int(str(rel_t).strip()))
+                    target_pk = int(str(rel_t).strip())
+                    target_key = (ExtraSourceType.TICKET.value, None, target_pk)
                     if target_key not in identities:
                         identities.append(target_key)
+                        extra_non_analysis_doc_ids.add(f'ticket:{target_pk}')
         linked_ticket_doc_id = None
         raw_linked_ticket = (trigger_record_payload.get('fields') or {}).get('linked_ticket')
         if created_or_linked_ticket_post_run:
@@ -1521,7 +1524,7 @@ class EvalExportAgentRunView(APIView):
                 **({'skip_handling': expected_skip_handling} if expected_skip_handling is not None else {}),
                 'expected_reference_doc_ids': [
                     d for d in dict.fromkeys(ref_doc_ids)
-                    if d != linked_ticket_doc_id
+                    if d != linked_ticket_doc_id and d not in extra_non_analysis_doc_ids
                 ],
                 'expected_tools': expected_tools,
                 'forbidden_tools': forbidden_tools,
