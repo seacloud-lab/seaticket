@@ -1319,10 +1319,19 @@ class EvalExportAgentRunView(APIView):
         # Export referenced supporting documents to Corpus (skipping trigger record itself)
         identities = _extract_record_identities_from_agent_actions(action_rows)
 
-        # Preserve linked_ticket as a portable logical_doc_id and include it in Corpus export
+        # Preserve linked_ticket as a portable logical_doc_id unless it was created/linked by this run's confirmed suggestion
+        created_or_linked_ticket_post_run = any(
+            act.get('action_type') == 'suggestion'
+            and str(act.get('tool_name') or '').strip() in ('suggest_create_ticket', 'suggest_link_ticket')
+            and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
+            for act in action_rows
+        )
         linked_ticket_doc_id = None
         raw_linked_ticket = (trigger_record_payload.get('fields') or {}).get('linked_ticket')
-        if raw_linked_ticket is not None and str(raw_linked_ticket).strip().isdigit():
+        if created_or_linked_ticket_post_run:
+            if isinstance(trigger_record_payload.get('fields'), dict) and 'linked_ticket' in trigger_record_payload['fields']:
+                trigger_record_payload['fields']['linked_ticket'] = None
+        elif raw_linked_ticket is not None and str(raw_linked_ticket).strip().isdigit():
             lt_pk = int(raw_linked_ticket)
             linked_ticket_doc_id = f'ticket:{lt_pk}'
             trigger_record_payload['fields']['linked_ticket'] = None
