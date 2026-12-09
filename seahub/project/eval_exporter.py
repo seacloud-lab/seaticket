@@ -1322,10 +1322,35 @@ class EvalExportAgentRunView(APIView):
         # Preserve linked_ticket as a portable logical_doc_id unless it was created/linked by this run's confirmed suggestion
         created_or_linked_ticket_post_run = any(
             act.get('action_type') == 'suggestion'
-            and str(act.get('tool_name') or '').strip() in ('suggest_create_ticket', 'suggest_link_ticket')
+            and str(act.get('tool_name') or '').strip() in (
+                'suggest_create_ticket', 'suggest_link_ticket', 'suggest_link_existing_ticket',
+            )
             and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
             for act in action_rows
         )
+        for act in action_rows:
+            if (
+                act.get('action_type') == 'suggestion'
+                and str(act.get('tool_name') or '').strip() == 'suggest_link_existing_ticket'
+                and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
+            ):
+                raw_p = act.get('suggestion_payload')
+                if isinstance(raw_p, str) and raw_p.strip():
+                    try:
+                        p_obj = json.loads(raw_p)
+                    except Exception:
+                        p_obj = {}
+                elif isinstance(raw_p, dict):
+                    p_obj = raw_p
+                else:
+                    p_obj = {}
+                rel_t = p_obj.get('related_ticket') if isinstance(p_obj, dict) else None
+                if isinstance(rel_t, dict):
+                    rel_t = rel_t.get('record_id') or rel_t.get('_pk') or rel_t.get('id')
+                if rel_t is not None and str(rel_t).strip().isdigit():
+                    target_key = (ExtraSourceType.TICKET.value, None, int(str(rel_t).strip()))
+                    if target_key not in identities:
+                        identities.append(target_key)
         linked_ticket_doc_id = None
         raw_linked_ticket = (trigger_record_payload.get('fields') or {}).get('linked_ticket')
         if created_or_linked_ticket_post_run:
@@ -1407,6 +1432,12 @@ class EvalExportAgentRunView(APIView):
                     tval = payload_obj.get('suggested_type')
                     if tval:
                         tool_assertions[tname] = {'expected_type': str(tval)}
+                elif tname == 'suggest_link_existing_ticket':
+                    rel_t = payload_obj.get('related_ticket')
+                    if isinstance(rel_t, dict):
+                        rel_t = rel_t.get('record_id') or rel_t.get('_pk') or rel_t.get('id')
+                    if rel_t is not None and str(rel_t).strip().isdigit():
+                        tool_assertions[tname] = {'expected_ticket_doc_id': f'ticket:{int(str(rel_t).strip())}'}
                 elif tname == 'suggest_reply':
                     content_preview = str(act.get('suggestion_content') or '').strip()
                     tool_assertions[tname] = {
