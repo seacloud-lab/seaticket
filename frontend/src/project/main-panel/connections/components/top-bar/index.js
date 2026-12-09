@@ -21,6 +21,14 @@ import './index.css';
 const { projectUuid, isProjectAdmin, isOrgStaff } = window.app.pageOptions;
 
 const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
+const SUPPORTED_EVAL_CONNECTION_TYPES = new Set([
+  'site',
+  'github_issue',
+  'discourse_forum',
+  'seafile',
+  'email',
+  'general_task',
+]);
 
 const TopBar = ({ title, modifyLocalBar }) => {
   const controller = useMetadataController();
@@ -202,9 +210,11 @@ const TopBar = ({ title, modifyLocalBar }) => {
     }
     if (isConnectionRecordsView(pageSlugId) && childrenPageSlugId) return null;
     const isCurrentExporting = Boolean(exportingConnIds[pageSlugId]);
+    const currentConn = (connections || []).find((c) => String(c.id) === String(pageSlugId));
+    const canExportEval = isOrgStaff && Boolean(currentConn && SUPPORTED_EVAL_CONNECTION_TYPES.has(currentConn.type));
     return (
       <>
-        {isOrgStaff && (
+        {canExportEval && (
           <Button
             color="secondary"
             size="xs"
@@ -223,7 +233,7 @@ const TopBar = ({ title, modifyLocalBar }) => {
           : <AddButton onClick={() => onManualSync(pageSlugId)} text={gettext('Sync now')} icon="sync" />}
       </>
     );
-  }, [pageSlugId, childrenPageSlugId, isSyncing, exportingConnIds, handleNewConnection, onManualSync, onExportConnectionToEval]);
+  }, [pageSlugId, childrenPageSlugId, isSyncing, exportingConnIds, connections, handleNewConnection, onManualSync, onExportConnectionToEval]);
 
   useEffect(() => {
     return () => {
