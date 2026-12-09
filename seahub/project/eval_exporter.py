@@ -493,10 +493,26 @@ def _fetch_seadb_records(
             if parent_val is not None:
                 if isinstance(parent_val, str):
                     escaped = parent_val.replace("'", "''")
-                    sub_sql = f"SELECT * FROM `{sub_table}` WHERE `{child_col}` = '{escaped}' LIMIT 0, 200"
+                    where_clause = f"`{child_col}` = '{escaped}'"
                 else:
-                    sub_sql = f"SELECT * FROM `{sub_table}` WHERE `{child_col}` = {int(parent_val)} LIMIT 0, 200"
-                sub_rows = (seadb_api.query_rows(project_uuid, sub_sql, convert_keys=True) or {}).get('results') or []
+                    where_clause = f"`{child_col}` = {int(parent_val)}"
+                sub_rows = []
+                last_pk = 0
+                while True:
+                    sub_sql = (
+                        f"SELECT * FROM `{sub_table}` WHERE {where_clause} AND `_pk` > {last_pk} "
+                        f"ORDER BY `_pk` ASC LIMIT 0, 200"
+                    )
+                    batch = (seadb_api.query_rows(project_uuid, sub_sql, convert_keys=True) or {}).get('results') or []
+                    if not batch:
+                        break
+                    sub_rows.extend(batch)
+                    if len(batch) < 200:
+                        break
+                    next_pk = batch[-1].get('_pk')
+                    if next_pk is None or int(next_pk) <= last_pk:
+                        break
+                    last_pk = int(next_pk)
                 sub_records[sub_key] = [
                     {k: v for k, v in sr.items() if k not in ('_pk', '_id')}
                     for sr in sub_rows
