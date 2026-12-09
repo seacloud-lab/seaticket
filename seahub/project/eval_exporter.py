@@ -1412,6 +1412,21 @@ class EvalExportAgentRunView(APIView):
                 'description': f'Agent evaluation cases exported from {project.project_name}',
             })
 
+        expected_skip_handling = None
+        if isinstance(run_row.get('skip_handling'), bool):
+            expected_skip_handling = run_row['skip_handling']
+        else:
+            for act in action_rows:
+                payload_obj = act.get('payload')
+                if isinstance(payload_obj, str):
+                    try:
+                        payload_obj = json.loads(payload_obj)
+                    except Exception:
+                        payload_obj = None
+                if isinstance(payload_obj, dict) and isinstance(payload_obj.get('skip_handling'), bool):
+                    expected_skip_handling = payload_obj['skip_handling']
+                    break
+
         case_payload = {
             'case_id': case_id,
             'corpus_id': corpus_id,
@@ -1428,7 +1443,7 @@ class EvalExportAgentRunView(APIView):
                 **({'linked_ticket_doc_id': linked_ticket_doc_id} if linked_ticket_doc_id else {}),
             },
             'expected': {
-                'skip_handling': len(expected_tools) == 0 and str(run_row.get('suggestions_status') or '') == 'none',
+                **({'skip_handling': expected_skip_handling} if expected_skip_handling is not None else {}),
                 'expected_reference_doc_ids': [
                     d for d in dict.fromkeys(ref_doc_ids)
                     if d != linked_ticket_doc_id
