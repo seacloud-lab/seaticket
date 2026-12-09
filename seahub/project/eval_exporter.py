@@ -801,6 +801,11 @@ class EvalExportChatView(APIView):
                 'Cannot export chat turn with attachments: evaluation replay currently supports text-only conversations.',
             )
         if export_type == 'chat':
+            if not getattr(assistant_msg, 'as_context', True):
+                return api_error(
+                    status.HTTP_400_BAD_REQUEST,
+                    'Cannot export chat turn from before a context reset: original conversation history boundary is no longer available.',
+                )
             for prev in messages[:assistant_idx]:
                 if prev.message_id == assistant_msg.message_id:
                     continue
