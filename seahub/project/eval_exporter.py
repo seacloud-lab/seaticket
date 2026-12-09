@@ -168,16 +168,17 @@ class SeafileEvalWriter:
             raise RuntimeError(f'Invalid Seafile download link for {full_path}: {download_link!r}')
 
         content_resp = requests.get(download_link, timeout=self.timeout)
-        if content_resp.status_code == 404:
-            return None
         if content_resp.status_code != 200:
             raise RuntimeError(
                 f'Failed to download Seafile JSON {full_path} ({content_resp.status_code}): {content_resp.text[:200]}'
             )
         try:
-            return content_resp.json()
+            data = content_resp.json()
         except Exception as exc:
             raise RuntimeError(f'Invalid JSON content in Seafile file {full_path}: {exc}') from exc
+        if data is None:
+            raise RuntimeError(f'Unexpected null JSON content in Seafile file {full_path}')
+        return data
 
     def write_json(self, rel_path, payload):
         full_path = _safe_join_under_base(self.base_dir, rel_path)
