@@ -1372,14 +1372,23 @@ class EvalExportAgentRunView(APIView):
 
         connections_used = [trigger_conn] if trigger_conn else []
         resolved_groups = []
+        missing_references = []
         for (st, cid), rids in grouped.items():
+            unique_rids = list(dict.fromkeys(rids))
             conn = None
             if cid is not None:
                 conn = ProjectConnections.objects.get_connection_in_project_by_id(project_uuid, cid)
                 if not conn:
+                    for rid in unique_rids:
+                        missing_references.append({
+                            'source_type': st,
+                            'connection_id': cid,
+                            'record_id': rid,
+                            'reason': 'connection_not_found',
+                        })
                     continue
                 connections_used.append(conn)
-            resolved_groups.append((st, conn, rids))
+            resolved_groups.append((st, cid, conn, unique_rids))
 
         _upsert_corpus_meta(
             writer, corpus_id, project, seadb_api, connections_used,
@@ -1389,11 +1398,21 @@ class EvalExportAgentRunView(APIView):
         ref_doc_ids = []
         uploaded_record_paths = []
         skipped_doc_ids = []
-        for st, conn, rids in resolved_groups:
+        for st, cid, conn, unique_rids in resolved_groups:
             paths, doc_ids, skipped, _ = _export_records(
                 writer, seadb_api, corpus_id, project.uuid, st, conn,
-                overwrite=overwrite, record_ids=rids,
+                overwrite=overwrite, record_ids=unique_rids,
             )
+            found_count = len(doc_ids) + len(skipped)
+            if found_count < len(unique_rids):
+                missing_references.append({
+                    'source_type': st,
+                    'connection_id': cid,
+                    'requested_record_ids': unique_rids,
+                    'exported_or_existing_count': found_count,
+                    'missing_count': len(unique_rids) - found_count,
+                    'reason': 'record_not_found',
+                })
             skipped_doc_ids.extend(skipped)
             ref_doc_ids.extend(skipped)
             ref_doc_ids.extend(doc_ids)
@@ -1511,7 +1530,8 @@ class EvalExportAgentRunView(APIView):
             'notes': (
                 f'Exported from project "{project.project_name}" | {source_type} "{trigger_title}" '
                 f'(record_id={rec_id}, event={clean_event.get("type")}, run_id={run_id}, '
-                f'started_at={run_row.get("started_at")}, truncated_post_run_comments={truncated_comments}). '
+                f'started_at={run_row.get("started_at")}, truncated_post_run_comments={truncated_comments}, '
+                f'missing_references={len(missing_references)}). '
                 'Review expected assertions then set enabled=true.'
             ),
         }
@@ -1525,4 +1545,5 @@ class EvalExportAgentRunView(APIView):
             'exported_records_count': len(uploaded_record_paths),
             'skipped_existing_count': len(skipped_doc_ids),
             'truncated_comments_count': truncated_comments,
+            'missing_references': missing_references,
         }, status=status.HTTP_200_OK)
