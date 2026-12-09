@@ -1449,7 +1449,7 @@ class EvalExportAgentRunView(APIView):
                 if tname == 'suggest_assign_labels':
                     labels = payload_obj.get('suggested_labels') or []
                     if labels:
-                        tool_assertions[tname] = {'must_include_any': labels}
+                        tool_assertions[tname] = {'must_include_all': labels}
                 elif tname == 'suggest_modify_type':
                     tval = payload_obj.get('suggested_type')
                     if tval:
