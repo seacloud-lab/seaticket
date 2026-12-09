@@ -1251,12 +1251,11 @@ class EvalExportAgentRunView(APIView):
                         truncated_comments += 1
                         continue
                     if run_started_dt is not None:
-                        item_dt = None
-                        for ts_col in ('created_at', 'created_time', 'date', 'updated_at', 'modified_time'):
-                            item_dt = _parse_iso_dt(item.get(ts_col))
-                            if item_dt is not None:
-                                break
-                        if item_dt is not None and item_dt > run_started_dt:
+                        item_dts = [
+                            dt for ts_col in ('created_at', 'created_time', 'date', 'updated_at', 'modified_time')
+                            if (dt := _parse_iso_dt(item.get(ts_col))) is not None
+                        ]
+                        if item_dts and max(item_dts) > run_started_dt:
                             truncated_comments += 1
                             continue
                     kept.append(item)
