@@ -799,7 +799,7 @@ class EvalExportChatView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         try:
-            _validate_corpus_project_binding(writer, corpus_id, project)
+            existing_corpus_meta = _validate_corpus_project_binding(writer, corpus_id, project)
             existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, export_type)
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
@@ -825,6 +825,7 @@ class EvalExportChatView(APIView):
             grouped.setdefault((source_type, conn_id), []).append(rec_id)
 
         connections_used = []
+        resolved_groups = []
         expected_doc_ids = []
         uploaded_record_paths = []
         skipped_doc_ids = []
@@ -844,6 +845,20 @@ class EvalExportChatView(APIView):
                         })
                     continue
                 connections_used.append(conn)
+            resolved_groups.append((source_type, conn_id, conn, unique_rec_ids))
+
+        if export_type == 'retrieval' and not resolved_groups:
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                'None of the referenced source records could be exported; cannot create an empty retrieval case.',
+            )
+
+        _upsert_corpus_meta(
+            writer, corpus_id, project, seadb_api, connections_used,
+            existing_meta=existing_corpus_meta,
+        )
+
+        for source_type, conn_id, conn, unique_rec_ids in resolved_groups:
             paths, doc_ids, skipped, _ = _export_records(
                 writer, seadb_api, corpus_id, project.uuid, source_type, conn,
                 overwrite=overwrite, record_ids=unique_rec_ids,
@@ -868,8 +883,6 @@ class EvalExportChatView(APIView):
                 status.HTTP_400_BAD_REQUEST,
                 'None of the referenced source records could be exported; cannot create an empty retrieval case.',
             )
-
-        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
         dataset_meta_rel = f'datasets/{dataset_id}/_dataset_meta.json'
         if not existing_dataset_meta:
@@ -1224,7 +1237,7 @@ class EvalExportAgentRunView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, str(e))
 
         try:
-            _validate_corpus_project_binding(writer, corpus_id, project)
+            existing_corpus_meta = _validate_corpus_project_binding(writer, corpus_id, project)
             existing_dataset_meta = _validate_existing_dataset_meta(writer, dataset_id, corpus_id, 'agent')
         except ValueError as e:
             return api_error(status.HTTP_409_CONFLICT, str(e))
@@ -1270,9 +1283,7 @@ class EvalExportAgentRunView(APIView):
             grouped.setdefault((st, cid), []).append(rid)
 
         connections_used = [trigger_conn] if trigger_conn else []
-        ref_doc_ids = []
-        uploaded_record_paths = []
-        skipped_doc_ids = []
+        resolved_groups = []
         for (st, cid), rids in grouped.items():
             conn = None
             if cid is not None:
@@ -1280,6 +1291,17 @@ class EvalExportAgentRunView(APIView):
                 if not conn:
                     continue
                 connections_used.append(conn)
+            resolved_groups.append((st, conn, rids))
+
+        _upsert_corpus_meta(
+            writer, corpus_id, project, seadb_api, connections_used,
+            existing_meta=existing_corpus_meta,
+        )
+
+        ref_doc_ids = []
+        uploaded_record_paths = []
+        skipped_doc_ids = []
+        for st, conn, rids in resolved_groups:
             paths, doc_ids, skipped, _ = _export_records(
                 writer, seadb_api, corpus_id, project.uuid, st, conn,
                 overwrite=overwrite, record_ids=rids,
@@ -1288,8 +1310,6 @@ class EvalExportAgentRunView(APIView):
             ref_doc_ids.extend(skipped)
             ref_doc_ids.extend(doc_ids)
             uploaded_record_paths.extend(paths)
-
-        _upsert_corpus_meta(writer, corpus_id, project, seadb_api, connections_used)
 
         # Convert human-confirmed / canceled suggestions into assertion drafts
         expected_tools = []
