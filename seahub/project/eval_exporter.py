@@ -706,7 +706,15 @@ def _extract_record_identities_from_chat(sources, thought_process):
                         parsed_blocks.append(json.loads(chunk.strip()))
                     except Exception:
                         continue
-            for parsed in parsed_blocks:
+            tool_calls = [tc for tc in (action.get('tool_calls') or []) if isinstance(tc, dict)]
+            if tool_calls:
+                blocks_to_scan = [
+                    parsed for tc, parsed in zip(tool_calls, parsed_blocks)
+                    if tc.get('name') == 'get_records'
+                ]
+            else:
+                blocks_to_scan = parsed_blocks
+            for parsed in blocks_to_scan:
                 items = parsed if isinstance(parsed, list) else [parsed]
                 for item in items:
                     if isinstance(item, dict) and not item.get('error') and not item.get('notice'):
