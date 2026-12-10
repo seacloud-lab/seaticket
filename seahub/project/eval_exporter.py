@@ -1467,7 +1467,7 @@ class EvalExportAgentRunView(APIView):
                 elif tname == 'suggest_reply':
                     content_preview = str(act.get('suggestion_content') or '').strip()
                     tool_assertions[tname] = {
-                        'reference_reply': content_preview[:2000],
+                        'reference_reply': content_preview,
                         'criteria': (
                             'Evaluate the customer-support communication quality of Actual Output in response to Input: '
                             'it should maintain a polite, empathetic, and professional tone, present clear and actionable '
