@@ -1371,6 +1371,50 @@ class EvalExportAgentRunView(APIView):
             if lt_key not in identities:
                 identities.append(lt_key)
 
+        # Revert post-run field mutations (issue_type / labels) applied by confirmed
+        # suggest_modify_type / suggest_assign_labels actions so the exported fixture
+        # reflects the pre-run trigger state instead of the already-handled state.
+        trigger_fields = trigger_record_payload.get('fields')
+        if isinstance(trigger_fields, dict):
+            has_confirmed_modify_type = any(
+                act.get('action_type') == 'suggestion'
+                and str(act.get('tool_name') or '').strip() == 'suggest_modify_type'
+                and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
+                for act in action_rows
+            )
+            if has_confirmed_modify_type:
+                for type_col in ('issue_type', 'type'):
+                    if type_col in trigger_fields:
+                        trigger_fields[type_col] = None
+
+            confirmed_added_labels = set()
+            for act in action_rows:
+                if (
+                    act.get('action_type') == 'suggestion'
+                    and str(act.get('tool_name') or '').strip() == 'suggest_assign_labels'
+                    and str(act.get('status') or '').strip().lower() in ('confirmed', 'executed')
+                ):
+                    raw_p = act.get('suggestion_payload')
+                    if isinstance(raw_p, str) and raw_p.strip():
+                        try:
+                            p_obj = json.loads(raw_p)
+                        except Exception:
+                            p_obj = {}
+                    elif isinstance(raw_p, dict):
+                        p_obj = raw_p
+                    else:
+                        p_obj = {}
+                    for lb in (p_obj.get('suggested_labels') or []):
+                        if isinstance(lb, str) and lb.strip():
+                            confirmed_added_labels.add(lb.strip().casefold())
+            if confirmed_added_labels:
+                for label_col in ('labels', 'tags'):
+                    if isinstance(trigger_fields.get(label_col), list):
+                        trigger_fields[label_col] = [
+                            lb for lb in trigger_fields[label_col]
+                            if not (isinstance(lb, str) and lb.strip().casefold() in confirmed_added_labels)
+                        ]
+
         grouped = {}
         for st, cid, rid in identities:
             if (st, cid, rid) == (source_type, conn_id, rec_id):
