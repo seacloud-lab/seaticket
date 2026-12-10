@@ -17,6 +17,7 @@ import './index.css';
 
 const thoughtProcessEnabled = window.app.pageOptions.thoughtProcessEnabled;
 const isOrgStaff = Boolean(window.app?.pageOptions?.isOrgStaff);
+const evalExportEnabled = Boolean(window.app?.pageOptions?.evalExportEnabled);
 const evalProjectUuid = window.app?.pageOptions?.projectUuid;
 const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
 const EVAL_AGENT_DATASET_STORAGE_KEY = 'seaticket_eval_last_agent_dataset_id';
@@ -180,7 +181,7 @@ const RunDetail = ({
                     {gettext('Chat to regenerate')}
                   </DropdownItem>
                 )}
-                {isOrgStaff && run.status !== RUN_STATUS.RUNNING && (
+                {isOrgStaff && evalExportEnabled && run.status !== RUN_STATUS.RUNNING && (
                   <DropdownItem onClick={handleExportToEval}>
                     Export to Eval
                   </DropdownItem>

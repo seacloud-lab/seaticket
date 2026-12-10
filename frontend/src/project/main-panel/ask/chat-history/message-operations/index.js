@@ -14,7 +14,8 @@ const EVAL_CHAT_EXPORT_TYPE_KEY = 'seaticket_eval_last_chat_export_type';
 const MessageOperations = ({ getAIReply, projectUuid, sessionId, messageId, dbMessageId, usePublicSourceLinks = false }) => {
   const [isExporting, setIsExporting] = useState(false);
   const isOrgStaff = Boolean(window.app?.pageOptions?.isOrgStaff);
-  const canExportEval = isOrgStaff && !usePublicSourceLinks && Boolean(projectUuid) && Boolean(sessionId) && sessionId !== 'new';
+  const evalExportEnabled = Boolean(window.app?.pageOptions?.evalExportEnabled);
+  const canExportEval = isOrgStaff && evalExportEnabled && !usePublicSourceLinks && Boolean(projectUuid) && Boolean(sessionId) && sessionId !== 'new';
 
   const onCopy = useCallback(() => {
     const AIReply = getAIReply();

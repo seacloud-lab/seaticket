@@ -47,6 +47,7 @@
             contactEmail: "{{request.user.username|email2contact_email|escapejs}}",
             avatarURL: '{{ avatar_url }}',
             isOrgStaff: {% if is_org_staff %} true {% else %} false {% endif %},
+            evalExportEnabled: {% if eval_export_enabled %} true {% else %} false {% endif %},
             isProjectAdmin: {% if is_project_admin %} true {% else %} false {% endif %},
             permission: '{{ permission }}',
             projectName: '{{ project_name|escapejs }}',

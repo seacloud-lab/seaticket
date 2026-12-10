@@ -16,7 +16,8 @@ const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
 const KnowledgeTopBar = ({ title, permission }) => {
   const { pageSlugId, isKBRecordPreview, toggleKBRecordPreview, togglePageSlugId, onRefresh } = useKnowledgePage();
   const [isExportingEval, setIsExportingEval] = useState(false);
-  const { projectUuid, isOrgStaff } = window.app?.pageOptions || {};
+  const { projectUuid, isOrgStaff: rawIsOrgStaff, evalExportEnabled } = window.app?.pageOptions || {};
+  const isOrgStaff = Boolean(rawIsOrgStaff && evalExportEnabled);
 
   const onExportKnowledgeToEval = useCallback((singleRecordId = null) => {
     if (isExportingEval || !projectUuid) return;

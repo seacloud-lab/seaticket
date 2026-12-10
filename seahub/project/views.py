@@ -104,6 +104,10 @@ def project_view(request, workspace_id, project_name, children_id = '', record_i
         'icon': json.dumps(icon),
         'settings': project_settings,
         'is_org_staff': bool(getattr(getattr(request.user, 'org', None), 'is_staff', False)),
+        'eval_export_enabled': bool(
+            str(getattr(django_settings, 'EVAL_SEAFILE_SERVER_URL', '') or '').strip()
+            and str(getattr(django_settings, 'EVAL_SEAFILE_RW_TOKEN', '') or '').strip()
+        ),
         'is_project_admin': is_project_admin,
         'enable_general_task': ENABLE_GENERAL_TASK,
         'enable_portal_domain': django_settings.ENABLE_PORTAL_DOMAIN,

@@ -21,7 +21,8 @@ const TicketTopBar = ({ title, type, permission, toggleBar }) => {
   const { pageSlugId, togglePageSlugId, onRefresh, childrenPageSlugId } = useTicketsPage();
   const { typesData, substatesData } = useMetadata();
   const [isExportingEval, setIsExportingEval] = useState(false);
-  const { projectUuid, isOrgStaff } = window.app?.pageOptions || {};
+  const { projectUuid, isOrgStaff: rawIsOrgStaff, evalExportEnabled } = window.app?.pageOptions || {};
+  const isOrgStaff = Boolean(rawIsOrgStaff && evalExportEnabled);
 
   const onExportTicketsToEval = useCallback((singleTicketId = null) => {
     if (isExportingEval || !projectUuid) return;

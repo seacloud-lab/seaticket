@@ -18,7 +18,7 @@ import { initConnectionStatus, isConnectionRecordsView } from '../../utils';
 
 import './index.css';
 
-const { projectUuid, isProjectAdmin, isOrgStaff } = window.app.pageOptions;
+const { projectUuid, isProjectAdmin, isOrgStaff, evalExportEnabled } = window.app.pageOptions;
 
 const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
 const SUPPORTED_EVAL_CONNECTION_TYPES = new Set([
@@ -211,7 +211,7 @@ const TopBar = ({ title, modifyLocalBar }) => {
     if (isConnectionRecordsView(pageSlugId) && childrenPageSlugId) return null;
     const isCurrentExporting = Boolean(exportingConnIds[pageSlugId]);
     const currentConn = (connections || []).find((c) => String(c.id) === String(pageSlugId));
-    const canExportEval = isOrgStaff && Boolean(currentConn && SUPPORTED_EVAL_CONNECTION_TYPES.has(currentConn.type));
+    const canExportEval = isOrgStaff && evalExportEnabled && Boolean(currentConn && SUPPORTED_EVAL_CONNECTION_TYPES.has(currentConn.type));
     return (
       <>
         {canExportEval && (
