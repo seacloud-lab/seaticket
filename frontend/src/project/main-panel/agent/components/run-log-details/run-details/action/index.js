@@ -100,7 +100,7 @@ const ActionItem = React.memo(({ action, resource, trigger, eventType, ...props 
         return (
           <div className="seaqa-agent-action-container seaqa-agent-event-action-container">
             <div className="seaqa-agent-action-label">{gettext('Event')}</div>
-            {eventSummary && <CustomizeMarkdownViewer value={eventSummary} showTOC={false} />}
+            {eventSummary && <CustomizeMarkdownViewer key={eventSummary} value={eventSummary} showTOC={false} />}
             {resource && (
               <ResourceTitle resource={resource} trigger={trigger}>
                 <SecondaryBtn isSmall={true} className="mt-2" text={viewSourceText} />
@@ -116,6 +116,7 @@ const ActionItem = React.memo(({ action, resource, trigger, eventType, ...props 
             <div className="seaqa-agent-action-label">{gettext('Analysis')}</div>
             {analysisReport && (
               <AIReply
+                key={analysisReport}
                 message={{ ai_reply: analysisReport, sources: Array.isArray(references) ? references : [] }}
                 projectUuid={projectUuid}
                 projectName={projectName}

@@ -681,7 +681,7 @@ def _load_agent_run(seadb_api, project_uuid, run_id):
 
 def _query_run_phase_actions(seadb_api, project_uuid, run_id):
     actions_sql = (
-        "SELECT `action_type`, `result`, `status` "
+        "SELECT `_pk`, `action_type`, `result`, `status` "
         f"FROM `{SchemaTables.AGENT_ACTIONS.table_name()}` "
         f"WHERE `run_id` = {int(run_id)} AND `action_type` IN ('prelude', 'analysis') "
         "ORDER BY `_pk` ASC"
@@ -789,6 +789,9 @@ class AgentRunMaterializeView(APIView):
         removed_suggestion_ids = request.data.get('removed_suggestion_ids') or []
         instruction = str(request.data.get('instruction') or '').strip()
         regeneration_report = str(request.data.get('regeneration_report') or '').strip()
+        phase_outputs = request.data.get('phase_outputs') or {}
+        if not isinstance(phase_outputs, dict):
+            return api_error(status.HTTP_400_BAD_REQUEST, 'phase_outputs is invalid.')
 
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
@@ -860,9 +863,55 @@ class AgentRunMaterializeView(APIView):
 
             populate_email_reply_defaults(seadb_api, project_uuid, sanitized_drafts)
 
+            # 2b. Upsert re-executed prelude / analysis phase rows when returned by regeneration.
+            phase_updates = []
+            phase_inserts = []
+            valid_phase_outputs = {
+                phase: output
+                for phase, output in phase_outputs.items()
+                if phase in ('prelude', 'analysis') and isinstance(output, dict)
+            }
+            if valid_phase_outputs:
+                existing_phase_actions = _query_run_phase_actions(seadb_api, project_uuid, run_id)
+                existing_by_phase = {}
+                for action in existing_phase_actions:
+                    action_type = action.get('action_type')
+                    if action_type in ('prelude', 'analysis') and action.get('_pk') is not None:
+                        existing_by_phase[action_type] = action
+                for phase in ('prelude', 'analysis'):
+                    if phase not in valid_phase_outputs:
+                        continue
+                    serialized_result = json.dumps(valid_phase_outputs[phase], ensure_ascii=False)
+                    existing_action = existing_by_phase.get(phase)
+                    if existing_action is not None:
+                        phase_updates.append({
+                            'pk': existing_action['_pk'],
+                            'row': {
+                                'status': 'completed',
+                                'result': serialized_result,
+                            },
+                        })
+                    else:
+                        phase_inserts.append({
+                            'run_id': int(run_id),
+                            'action_type': phase,
+                            'phase': phase,
+                            'status': 'completed',
+                            'result': serialized_result,
+                            'created_at': now,
+                        })
+                if phase_updates:
+                    seadb_api.update_rows(
+                        project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), phase_updates,
+                    )
+                if phase_inserts:
+                    seadb_api.insert_rows(
+                        project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), phase_inserts,
+                    )
+
             # 3. Record a regeneration phase summary row and recompute aggregate suggestion status
-            # only when at least one suggestion row actually changed.
-            has_writes = bool(updates or insert_rows)
+            # only when at least one suggestion or phase row actually changed.
+            has_writes = bool(updates or insert_rows or phase_updates or phase_inserts)
             if has_writes:
                 seadb_api.insert_rows(
                     project_uuid,
