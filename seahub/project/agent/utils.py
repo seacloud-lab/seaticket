@@ -1194,6 +1194,7 @@ def normalize_removed_suggestion_ids(removed_suggestion_ids, existing_suggestion
 
 def validate_materialize_suggestions(
     seadb_api, project_uuid, run, existing_suggestions, drafts, removed_suggestion_ids=None,
+    has_phase_outputs=False,
 ):
     """Validate and sanitize regenerated drafts before persisting them to SeaDB.
 
@@ -1205,8 +1206,8 @@ def validate_materialize_suggestions(
       exclusions against remaining active suggestions, then fully sanitized.
     """
     removed_ids = normalize_removed_suggestion_ids(removed_suggestion_ids, existing_suggestions)
-    # An empty drafts list is valid only when the user is cancelling existing suggestions.
-    if not isinstance(drafts, list) or (not drafts and not removed_suggestion_ids):
+    # An empty drafts list is valid when cancelling existing suggestions or saving phase outputs.
+    if not isinstance(drafts, list) or (not drafts and not removed_suggestion_ids and not has_phase_outputs):
         raise RegenerationValidationError('suggestions are required.')
 
     event = _parse_run_event(run.get('event')) or {}
