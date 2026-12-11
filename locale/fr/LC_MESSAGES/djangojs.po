@@ -8103,3 +8103,7 @@ msgstr "Le nom ne peut pas contenir de barre oblique (/)"
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr "Le nom ne peut pas contenir de barre oblique inverse (\\)"
+
+#: frontend/src/project/main-panel/agent/components/run-log-details/run-details/action/suggestion-action/index.js:310
+msgid "Automatically approved"
+msgstr "Approuvé automatiquement"

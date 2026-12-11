@@ -8235,3 +8235,7 @@ msgstr ""
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr ""
+
+#: frontend/src/project/main-panel/agent/components/run-log-details/run-details/action/suggestion-action/index.js:310
+msgid "Automatically approved"
+msgstr ""

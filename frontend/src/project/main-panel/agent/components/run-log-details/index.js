@@ -175,6 +175,7 @@ const RunLogDetails = ({
         updateRunAction(runId, actionId, {
           status: res.data.status,
           result: res.data.result,
+          approved_by: res.data.approved_by,
         }, {
           suggestions_status: res.data.suggestions_status,
         });
@@ -334,6 +335,7 @@ const RunLogDetails = ({
       updateRunAction(runId, actionId, {
         status: res.data.status,
         result: res.data.result,
+        approved_by: res.data.approved_by,
       }, {
         suggestions_status: res.data.suggestions_status,
       });
