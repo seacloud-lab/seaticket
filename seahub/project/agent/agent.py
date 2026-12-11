@@ -811,11 +811,17 @@ class AgentRunMaterializeView(APIView):
 
             existing_suggestions = _query_run_suggestions(seadb_api, project_uuid, run_id)
             now = timezone.now().isoformat()
+            valid_phase_outputs = {
+                phase: output
+                for phase, output in phase_outputs.items()
+                if phase in ('prelude', 'analysis') and isinstance(output, dict)
+            }
 
             # 1. Validate permissions, target records, mutual exclusions, and concurrent conflicts,
             # then compute incremental inserts and in-place updates (edits + cancellations).
             sanitized_drafts = validate_materialize_suggestions(
                 seadb_api, project_uuid, run, existing_suggestions, drafts, removed_suggestion_ids,
+                has_phase_outputs=bool(valid_phase_outputs),
             )
             new_drafts, updates = build_regeneration_writes(
                 sanitized_drafts,
@@ -866,11 +872,6 @@ class AgentRunMaterializeView(APIView):
             # 2b. Upsert re-executed prelude / analysis phase rows when returned by regeneration.
             phase_updates = []
             phase_inserts = []
-            valid_phase_outputs = {
-                phase: output
-                for phase, output in phase_outputs.items()
-                if phase in ('prelude', 'analysis') and isinstance(output, dict)
-            }
             if valid_phase_outputs:
                 existing_phase_actions = _query_run_phase_actions(seadb_api, project_uuid, run_id)
                 existing_by_phase = {}
