@@ -10,6 +10,7 @@ import './index.css';
 
 const Main = ({
   enableSendEmail,
+  enableIssueReplyEmail,
   onChange,
   ...props
 }) => {
@@ -37,6 +38,19 @@ const Main = ({
 
   return (
     <SettingsItem title={gettext('Email notifications')} className="seaqa-portal-email-notifications-settings">
+      <SaveStatus className="mb-3" callback={(callback, update) => onChange(update, callback)}>
+        {({ callback, onContentChange }) => (
+          <SwitchSettings
+            value={enableIssueReplyEmail}
+            isFullWidth={false}
+            onChange={(newValue) => {
+              onContentChange();
+              callback({ enable_issue_reply_email: newValue });
+            }}
+            placeholder={gettext('Send an email notification to the user when someone replies to their reported issue')}
+          />
+        )}
+      </SaveStatus>
       <SaveStatus callback={(callback, update) => onChange(update, callback)}>
         {({ callback, onContentChange }) => (
           <SwitchSettings
@@ -106,11 +120,12 @@ const Main = ({
 
 const EmailNotifications = () => {
   const { settings, updateSettings } = usePortalSettings();
-  const { enable_send_email, welcome_email_subject, welcome_email_content } = settings;
+  const { enable_send_email, enable_issue_reply_email, welcome_email_subject, welcome_email_content } = settings;
 
   return (
     <Main
       enableSendEmail={enable_send_email}
+      enableIssueReplyEmail={enable_issue_reply_email}
       welcomeEmailSubject={welcome_email_subject}
       welcomeEmailContent={welcome_email_content}
       onChange={updateSettings}

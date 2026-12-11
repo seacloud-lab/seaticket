@@ -29,7 +29,7 @@ from seahub.tickets.ticket_utils import (
     sync_links_in_connection,
     TicketLinkValidationError,
 )
-from seahub.portal.portal_utils import get_portal_issue
+from seahub.portal.portal_utils import get_portal_issue, send_portal_issue_reply_notification
 from seahub.seadb_models.discourse_seadb_api import DiscourseSeaDBAPI
 from seahub.seadb_models.discord_seadb_api import DiscordSeaDBAPI
 from seahub.seadb_models.email_seadb_api import EmailSeaDBAPI
@@ -267,7 +267,7 @@ class AgentActionExecutor:
     ):
         if tool_name == 'suggest_reply':
             return self._execute_portal_issue_suggest_reply(
-                seadb_api, project_uuid, source_id, suggestion_content, operator
+                seadb_api, project, project_uuid, source_id, suggestion_content, operator,
             )
         if tool_name == 'suggest_create_ticket':
             return self._execute_portal_issue_create_ticket(
@@ -462,7 +462,7 @@ class AgentActionExecutor:
         return issue_id if issue_id > 0 else None
 
     def _execute_portal_issue_suggest_reply(
-        self, seadb_api, project_uuid, source_id, reply_content, username,
+        self, seadb_api, project, project_uuid, source_id, reply_content, username,
     ):
         reply_content = (reply_content or '').strip()
         if not reply_content:
@@ -517,6 +517,7 @@ class AgentActionExecutor:
                 }
             )
 
+        send_portal_issue_reply_notification(project, issue, username)
         return self._successful_execution(
             _('Reply #%(comment_id)s added to Portal issue #%(issue_id)s.') % {
                 'comment_id': comment_pks[0],

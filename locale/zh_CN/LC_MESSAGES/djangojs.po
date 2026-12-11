@@ -5782,6 +5782,10 @@ msgstr "门户服务根域名未配置，因此门户URL不可用。"
 msgid "Email notifications"
 msgstr "邮件通知"
 
+#: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:50
+msgid "Send an email notification to the user when someone replies to their reported issue"
+msgstr "当有人回复用户提交的问题时，向该用户发送邮件通知"
+
 #: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:35
 msgid "Automatically send a welcome email when a user is added to the portal"
 msgstr "当用户被添加到门户时自动发送欢迎邮件"

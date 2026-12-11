@@ -5782,6 +5782,10 @@ msgstr "Le domaine racine du service de portail n'est pas configuré, donc l'URL
 msgid "Email notifications"
 msgstr "Notifications par e-mail"
 
+#: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:50
+msgid "Send an email notification to the user when someone replies to their reported issue"
+msgstr "Envoyer une notification par e-mail à l'utilisateur lorsque quelqu'un répond au problème qu'il a signalé"
+
 #: frontend/src/project/main-panel/portal-settings/email-notifications-settings/index.js:35
 msgid "Automatically send a welcome email when a user is added to the portal"
 msgstr "Envoyer automatiquement un e-mail de bienvenue lorsqu'un utilisateur est ajouté au portail"

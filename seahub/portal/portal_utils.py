@@ -1,15 +1,23 @@
 import json
 import logging
-from datetime import datetime
 
+from django.conf import settings
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from dateutil.relativedelta import relativedelta
 
+from seahub.portal.models import (
+    PortalCustomer,
+    PortalDomainAlias,
+    ProjectExternalUser,
+    get_preferred_portal_domain,
+    get_service_portal_path,
+)
 from seahub.project.constants import ExtraSourceType, PORTAL_ISSUE_DISPLAY_ALL_COLUMNS
-from seahub.seadb_models.utils import PORTAL_ISSUE_INTERNAL_COLUMN_NAMES
-from seahub.utils import mq, uuid_str_to_32_chars, time_str_to_utc_time
-
 from seahub.seadb_models.models import SchemaTables
+from seahub.seadb_models.utils import PORTAL_ISSUE_INTERNAL_COLUMN_NAMES
+from seahub.utils import IS_EMAIL_CONFIGURED, is_valid_email, mq, uuid_str_to_32_chars, time_str_to_utc_time
+from seahub.utils.mail import send_html_email_with_dj_template
 
 PORTAL_ISSUE_COMMENT_COLUMNS = [
     '_pk', 'issue_id', 'content', 'creator', 'created_time', 'modified_time',
@@ -19,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_portal_issue(seadb_api, project_uuid, issue_id):
-    display_columns_join = ', '.join(PORTAL_ISSUE_DISPLAY_ALL_COLUMNS + list(PORTAL_ISSUE_INTERNAL_COLUMN_NAMES))
+    display_columns_join = ', '.join(PORTAL_ISSUE_DISPLAY_ALL_COLUMNS + list(PORTAL_ISSUE_INTERNAL_COLUMN_NAMES) + ['deleted'])
     sql = f"SELECT {display_columns_join} FROM `{SchemaTables.PORTAL_ISSUES.table_name()}` WHERE `_pk` = {issue_id}"
     res = seadb_api.query_rows(project_uuid, sql)
     rows = res.get('results')
@@ -133,3 +141,69 @@ def send_portal_issue_data_update_msg(project_uuid, record_id, event=None):
             logger.info('No one subscribed to data_events, event (%s) has not been sent', msg_content)
     except Exception as e:
         logger.error('send portal issue data event failed, error: %s', e)
+
+
+def _get_issue_url(project_uuid, issue_id):
+    if settings.ENABLE_PORTAL_DOMAIN:
+        domain = get_preferred_portal_domain(project_uuid)
+        return f'https://{domain}/my-issues/{issue_id}/' if domain else ''
+
+    base_url = (settings.SEAQA_WEB_SERVICE_URL or '').rstrip('/')
+    if not base_url or not PortalDomainAlias.objects.get_by_project_uuid(project_uuid):
+        return ''
+    return f'{base_url}{get_service_portal_path(project_uuid, "my-issues", issue_id)}'
+
+
+def send_portal_issue_reply_notification(project, issue, reply_author):
+    if not IS_EMAIL_CONFIGURED or project.deleted or issue.get('deleted'):
+        return
+
+    issue_id = issue.get('_pk')
+    creator = issue.get('creator')
+    customer_id = issue.get('customer_id')
+    if not issue_id or not creator or creator == reply_author or not customer_id:
+        return
+
+    project_uuid = str(project.uuid)
+    try:
+        # Portal settings load chat helpers that also import ticket utilities.
+        from seahub.portal.utils import get_portal_settings
+
+        portal_settings = get_portal_settings(project)
+        if not portal_settings['enable_portal'] or not portal_settings['enable_issue_reply_email']:
+            return
+
+        if not PortalCustomer.objects.filter(
+            id=customer_id, project_uuid=project_uuid, status=PortalCustomer.STATUS_ACTIVE,
+        ).exists():
+            return
+
+        submitter = ProjectExternalUser.objects.filter(
+            username=creator, project_uuid=project_uuid, customer_id=customer_id, activated=True,
+        ).first()
+        if not submitter or not is_valid_email(submitter.email):
+            return
+
+        issue_url = _get_issue_url(project_uuid, issue_id)
+        if not issue_url:
+            logger.warning('Portal issue reply notification skipped: no trusted issue URL.')
+            return
+
+        portal_name = portal_settings['portal_name']
+        portal_name = portal_name.strip() if isinstance(portal_name, str) else ''
+        sent = send_html_email_with_dj_template(
+            submitter.email,
+            _('Your issue has a new reply'),
+            'portal/issue_reply_email.html',
+            context={
+                'portal_logo': portal_settings.get('portal_logo', ''),
+                'issue_id': issue_id,
+                'issue_title': issue.get('title', ''),
+                'issue_url': issue_url,
+            },
+            sender_name=portal_name or 'SeaTicket',
+        )
+        if not sent:
+            logger.warning('Portal issue reply notification not sent.')
+    except Exception as e:
+        logger.exception('Failed to send portal issue reply notification: %s', e)

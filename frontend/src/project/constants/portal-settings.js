@@ -21,6 +21,7 @@ export const PORTAL_DEFAULT_SETTINGS = {
   anonymous_chat_ip_daily_limit: 50,
 
   enable_send_email: false,
+  enable_issue_reply_email: true,
   welcome_email_subject: '',
   welcome_email_content: '',
 

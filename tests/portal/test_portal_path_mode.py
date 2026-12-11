@@ -1,13 +1,15 @@
 import json
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from django.core.cache import cache
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import Http404, HttpResponse
-from django.urls import resolve
+from django.template.loader import render_to_string
+from django.urls import include, path, resolve
 
 from seahub.portal.apis import (
     PortalCustomDomainTLSAskView, PortalCustomDomainVerificationView, PortalCustomDomainView,
@@ -42,7 +44,7 @@ def call_portal(request):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('page', ['', 'home/', 'my-issues/42/', 'team-issues/42/', 'emails/2/42/', 'knowledge-base/7/', 'chat/%s/' % uuid4()])
+@pytest.mark.parametrize('page', ['', 'home/', 'my-issues/', 'team-issues/42/', 'emails/2/42/', 'knowledge-base/7/', 'chat/%s/' % uuid4()])
 def test_path_routes_keep_public_base_url(factory, alias, real_project, monkeypatch, page):
     request = factory.get('/portals/my-brand/%s' % page)
     request.user = SimpleNamespace(username='', is_authenticated=False)
@@ -87,6 +89,93 @@ def test_path_mode_requires_login_for_private_portal(factory, alias, monkeypatch
 
     assert call_portal(request).status_code == 200
     assert templates == ['portal_login.html']
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('allow_anonymous', [False, True])
+def test_path_mode_my_issue_passes_next_to_login(factory, alias, real_project, settings, monkeypatch, allow_anonymous):
+    settings.SITE_ROOT = '/tickets/'
+    real_project.settings = json.dumps({'portal': {'enable_portal': True, 'allow_anonymous': allow_anonymous}})
+    real_project.save(update_fields=['settings'])
+    detail_url = '/tickets/portals/my-brand/my-issues/42/?source=mail&filter=new+reply'
+
+    response = portal_path_view(factory.get(detail_url), alias.prefix, 'my-issues/42/')
+
+    assert response.status_code == 302
+    login_url = urlsplit(response.url)
+    assert login_url.path == '/tickets/portals/my-brand/login/'
+    assert parse_qs(login_url.query) == {'next': [detail_url]}
+
+    render = Mock(return_value=HttpResponse())
+    monkeypatch.setattr('seahub.portal.views.render', render)
+    portal_path_view(factory.get(response.url), alias.prefix, 'login/')
+    assert render.call_args.args[1] == 'portal_login.html'
+    assert render.call_args.args[2]['next_url'] == detail_url
+
+
+@pytest.mark.parametrize('urlconf, site_root', [
+    ('seahub.urls', '/tickets/'),
+    ('seahub.portal_site_urls', '/'),
+])
+def test_portal_login_renders_code_urls_with_site_root(settings, urlconf, site_root):
+    settings.SITE_ROOT = site_root
+    root_urlconf = ModuleType('portal_login_test_urls')
+    root_urlconf.urlpatterns = [path(site_root.lstrip('/'), include(urlconf))]
+    settings.ROOT_URLCONF = root_urlconf
+
+    project_uuid = str(uuid4())
+    html = render_to_string('portal_login.html', {
+        'project_uuid': project_uuid, 'project_name': 'Portal', 'LANGUAGE_CODE': 'en',
+    })
+
+    for endpoint in ('send-code', 'verify'):
+        assert f"fetch('{site_root}api/v1/portal/{project_uuid}/external-login/{endpoint}/'" in html
+
+
+@pytest.mark.django_db
+def test_custom_domain_my_issue_next_uses_public_path(factory, real_project, settings, monkeypatch):
+    settings.ENABLE_PORTAL_DOMAIN = True
+    settings.ROOT_URLCONF = 'seahub.portal_site_urls'
+    settings.SITE_ROOT = '/'
+    settings.ALLOWED_HOSTS = ['support.local.test']
+    project_uuid = str(real_project.uuid)
+    PortalCustomDomain.objects.create(project_uuid=project_uuid, domain='support.local.test', verified=True)
+    middleware = PortalDomainMiddleware(lambda _request: None)
+
+    detail_url = '/my-issues/42/?source=mail'
+    request = factory.get(detail_url, HTTP_HOST='support.local.test')
+    assert middleware.process_request(request) is None
+    match = resolve(request.path_info)
+    response = match.func(request, **match.kwargs)
+    assert response.status_code == 302
+    login_url = urlsplit(response.url)
+    assert login_url.path == '/login/'
+    assert parse_qs(login_url.query) == {'next': [detail_url]}
+
+    render = Mock(return_value=HttpResponse())
+    monkeypatch.setattr('seahub.portal.views.render', render)
+    request = factory.get(response.url, HTTP_HOST='support.local.test')
+    assert middleware.process_request(request) is None
+    match = resolve(request.path_info)
+    match.func(request, **match.kwargs)
+    assert render.call_args.args[2]['next_url'] == detail_url
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('next_url, allowed', [
+    ('', False),
+    ('https://other.example.com/my-issues/42/', False),
+    ('//other.example.com/my-issues/42/', False),
+    ('/portals/my-brand/knowledge-base/7/?source=mail', True),
+])
+def test_portal_login_accepts_only_safe_relative_next(factory, alias, monkeypatch, next_url, allowed):
+    render = Mock(return_value=HttpResponse())
+    monkeypatch.setattr('seahub.portal.views.render', render)
+    request = factory.get('/portals/my-brand/login/', {'next': next_url})
+
+    portal_path_view(request, alias.prefix, 'login/')
+
+    assert render.call_args.args[2].get('next_url') == (next_url if allowed else None)
 
 
 @pytest.mark.django_db
