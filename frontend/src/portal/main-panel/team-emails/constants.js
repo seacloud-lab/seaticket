@@ -6,17 +6,6 @@ export const EMAIL_TABLE_NAME = 'portal_emails';
 export const EMAIL_LOCAL_STORAGE_PREFIX = 'seaqa-portal-emails';
 export const EMAIL_VIEW = { _id: 'all', name: gettext('All emails') };
 
-export const EMAIL_COLUMN_ORDER = {
-  title: 1,
-  subject: 1,
-  ticket_pk: 2,
-  state: 3,
-  assignees: 4,
-  participants: 5,
-  due_date: 6,
-  modified_time: 7,
-};
-
 export const EMAIL_COLUMN_WIDTHS = {
   title: 400,
   subject: 400,

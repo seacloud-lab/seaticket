@@ -899,8 +899,12 @@ class PortalCustomerEmailsView(APIView):
             logger.error('Failed to list emails for customer %s: %s', customer.id, e)
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
 
+        source_ids = [f"{record['connection_id']}_{record['_pk']}" for record in page_records]
+        processing_statuses = get_portal_email_processing_statuses(seadb_api, project_uuid, source_ids)
+
         assignees_by_email = {}
-        for record in page_records:
+        for record, source_id in zip(page_records, source_ids):
+            record['processing_status'] = processing_statuses[source_id]
             assignees = []
             for email in record.get('assignees') or []:
                 if not isinstance(email, str) or not email:

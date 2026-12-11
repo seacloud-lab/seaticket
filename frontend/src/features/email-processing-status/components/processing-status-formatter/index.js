@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { Icon, Tooltip } from '@/components';
 import { gettext } from '@/constants';
 
-import './processing-status-formatter.css';
+import './index.css';
 
 const ProcessingStatusFormatter = ({ value }) => {
   const iconRef = useRef(null);
