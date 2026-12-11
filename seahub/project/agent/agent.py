@@ -721,6 +721,9 @@ class AgentRunRegenerateView(APIView):
         removed_suggestion_ids = request.data.get('removed_suggestion_ids', [])
         if not isinstance(removed_suggestion_ids, list):
             return api_error(status.HTTP_400_BAD_REQUEST, 'removed_suggestion_ids is invalid.')
+        phase_outputs = request.data.get('phase_outputs') or {}
+        if not isinstance(phase_outputs, dict):
+            return api_error(status.HTTP_400_BAD_REQUEST, 'phase_outputs is invalid.')
 
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
@@ -743,6 +746,15 @@ class AgentRunRegenerateView(APIView):
             removed_suggestion_ids = normalize_removed_suggestion_ids(
                 removed_suggestion_ids, existing_suggestions,
             )
+            phase_actions = _query_run_phase_actions(seadb_api, project_uuid, run_id)
+            for phase in ('prelude', 'analysis'):
+                output = phase_outputs.get(phase)
+                if isinstance(output, dict):
+                    phase_actions.append({
+                        'action_type': phase,
+                        'status': 'completed',
+                        'result': json.dumps(output, ensure_ascii=False),
+                    })
             result = regenerate_agent_suggestions({
                 'project_uuid': project_uuid,
                 'instruction': instruction,
@@ -752,7 +764,7 @@ class AgentRunRegenerateView(APIView):
                     row for row in existing_suggestions if row.get('status') in ('pending', 'failed')
                 ],
                 'run': run,
-                'phase_actions': _query_run_phase_actions(seadb_api, project_uuid, run_id),
+                'phase_actions': phase_actions,
             })
             populate_email_reply_defaults(seadb_api, project_uuid, result.get('suggestions') or [])
             return Response(result, status=status.HTTP_200_OK)

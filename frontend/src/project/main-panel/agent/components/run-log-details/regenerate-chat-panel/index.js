@@ -116,6 +116,7 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
       instruction,
       previous_drafts: latestDrafts,
       removed_suggestion_ids: latestRemovedIds,
+      phase_outputs: latestPhaseOutputs,
     }).then((res) => {
       const suggestions = res.data?.suggestions || [];
       const removedSuggestionIds = res.data?.removed_suggestion_ids || [];
