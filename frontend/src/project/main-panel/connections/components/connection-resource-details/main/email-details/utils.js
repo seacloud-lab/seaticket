@@ -29,15 +29,22 @@ export const getReplyTargets = (detail, senderEmail) => {
 
   const seen = new Set();
 
+  const replyAllSeen = new Set(self ? [self] : []);
+
   if (isSender) {
     let replyTo = dedupeAddresses(rawToList, seen);
     if (replyTo.length === 0) {
       replyTo = dedupeAddresses(rawCcList, seen);
     }
-    const replyAllCc = dedupeAddresses(rawCcList, seen);
+    let replyAllTo = dedupeAddresses(rawToList, replyAllSeen);
+    let replyAllCc = dedupeAddresses(rawCcList, replyAllSeen);
+    if (replyAllTo.length === 0) {
+      replyAllTo = replyAllCc;
+      replyAllCc = [];
+    }
     return {
       replyTo,
-      replyAllTo: replyTo,
+      replyAllTo,
       replyAllCc,
       hasReplyAll,
     };
@@ -47,7 +54,6 @@ export const getReplyTargets = (detail, senderEmail) => {
   if (replyTo.length === 0) {
     replyTo = dedupeAddresses(rawToList, seen);
   }
-  const replyAllSeen = new Set();
   const replyAllTo = dedupeAddresses([...replyTo, ...rawToList], replyAllSeen);
   const replyAllCc = dedupeAddresses(rawCcList, replyAllSeen);
 
