@@ -1,10 +1,12 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { Dropdown, DropdownToggle, DropdownMenu, DropdownItem } from 'reactstrap';
 import classnames from 'classnames';
-import { Icon, IconTooltip } from '@/components';
+import { Icon, IconTooltip, toaster } from '@/components';
 import { gettext } from '@/constants';
+import { evalExportAPI } from '@/project/api';
 import DateFormatter from '@/project/main-panel/connections/components/cell-formatter/date-formatter';
 import { FROM_NOW } from '@/sea-metadata/constants';
+import { Utils } from '@/utils/utils';
 import { RUN_STATUS, RUN_EVENT_NAME, SUGGESTIONS_STATUS } from '../../../constants';
 import { getDisplayActions, getEventSourceResource, getTriggerInfoFromRun } from '../../../utils';
 import Action from './action';
@@ -14,6 +16,11 @@ import ThoughtProcessDialog from './thought-process-dialog';
 import './index.css';
 
 const thoughtProcessEnabled = window.app.pageOptions.thoughtProcessEnabled;
+const isOrgStaff = Boolean(window.app?.pageOptions?.isOrgStaff);
+const evalExportEnabled = Boolean(window.app?.pageOptions?.evalExportEnabled);
+const evalProjectUuid = window.app?.pageOptions?.projectUuid;
+const EVAL_CORPUS_STORAGE_KEY = 'seaticket_eval_last_corpus_id';
+const EVAL_AGENT_DATASET_STORAGE_KEY = 'seaticket_eval_last_agent_dataset_id';
 
 const RunStatusTag = ({ icon = '', className, text }) => (
   <span className={classnames('seaqa-agent-run-status px-2 d-flex align-items-center justify-content-center', className)}>
@@ -97,6 +104,36 @@ const RunDetail = ({
     onChatToRefine && onChatToRefine(run);
   }, [onChatToRefine, run]);
 
+  const handleExportToEval = useCallback(() => {
+    if (!evalProjectUuid || !run?.id) return;
+    const defaultCorpus = window.localStorage.getItem(EVAL_CORPUS_STORAGE_KEY) || 'seafile_v1';
+    const defaultDataset = window.localStorage.getItem(EVAL_AGENT_DATASET_STORAGE_KEY) || 'agent_v1';
+    const corpusId = window.prompt('Target Corpus ID (under corpora/):', defaultCorpus);
+    if (!corpusId || !corpusId.trim()) return;
+    const datasetId = window.prompt('Target Agent Dataset ID (under datasets/):', defaultDataset);
+    if (!datasetId || !datasetId.trim()) return;
+
+    const cleanCorpus = corpusId.trim();
+    const cleanDataset = datasetId.trim();
+    window.localStorage.setItem(EVAL_CORPUS_STORAGE_KEY, cleanCorpus);
+    window.localStorage.setItem(EVAL_AGENT_DATASET_STORAGE_KEY, cleanDataset);
+
+    evalExportAPI.exportAgentRun(evalProjectUuid, {
+      runId: run.id,
+      corpusId: cleanCorpus,
+      datasetId: cleanDataset,
+    }).then((res) => {
+      const data = res?.data || {};
+      const exported = data.exported_records_count || 0;
+      const truncated = data.truncated_comments_count || 0;
+      toaster.success(
+        `Exported ${data.case_id || 'agent case'} (${exported} refs, ${truncated} post-run comments truncated)`
+      );
+    }).catch((error) => {
+      toaster.danger(Utils.getErrorMsg(error));
+    });
+  }, [run]);
+
   const { id, started_at, actions = [], event } = run;
   const displayActions = getDisplayActions(actions);
 
@@ -142,6 +179,11 @@ const RunDetail = ({
                 {run.status !== RUN_STATUS.RUNNING && (
                   <DropdownItem onClick={handleChatToRefine}>
                     {gettext('Chat to regenerate')}
+                  </DropdownItem>
+                )}
+                {isOrgStaff && evalExportEnabled && run.status !== RUN_STATUS.RUNNING && (
+                  <DropdownItem onClick={handleExportToEval}>
+                    Export to Eval
                   </DropdownItem>
                 )}
               </DropdownMenu>

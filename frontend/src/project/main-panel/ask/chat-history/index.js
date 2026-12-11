@@ -6,8 +6,8 @@ import MessageBox from './message-box';
 
 import './index.css';
 
-const ChatHistory = ({ chat, settings, projectUuid, projectName, workspaceID, displayOperations = true, usePublicSourceLinks = false }) => {
-  const { _id, message, isUserSpeak, type, isApplied = false } = chat;
+const ChatHistory = ({ chat, sessionId, settings, projectUuid, projectName, workspaceID, displayOperations = true, usePublicSourceLinks = false }) => {
+  const { _id, dbId = null, messageId = '', message, isUserSpeak, type, isApplied = false } = chat;
 
   const chatId = useMemo(() => _id || '', [_id]);
 
@@ -28,6 +28,9 @@ const ChatHistory = ({ chat, settings, projectUuid, projectName, workspaceID, di
         message={message}
         isApplied={isApplied}
         chatId={chatId}
+        dbMessageId={dbId}
+        serverMessageId={messageId}
+        sessionId={sessionId}
         settings={settings}
         projectUuid={projectUuid}
         projectName={projectName}
