@@ -860,28 +860,8 @@ class AgentRunMaterializeView(APIView):
                     'created_at': now,
                 })
 
-            # 2. Apply updates and inserts, then backfill persisted action:<pk> IDs onto new_drafts
-            # (which share object references with sanitized_drafts) for subsequent chat turns.
-            if updates:
-                seadb_api.update_rows(
-                    project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), updates,
-                )
-            if insert_rows:
-                insert_result = seadb_api.insert_rows(
-                    project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), insert_rows,
-                )
-                inserted_pks = insert_result.get('pks') or []
-                if len(inserted_pks) != len(insert_rows):
-                    return api_error(
-                        status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        'Failed to persist regenerated suggestions.',
-                    )
-                for draft, pk in zip(new_drafts, inserted_pks):
-                    draft['suggestion_id'] = f'action:{pk}'
-
-            populate_email_reply_defaults(seadb_api, project_uuid, sanitized_drafts)
-
-            # 2b. Upsert re-executed prelude / analysis phase rows when returned by regeneration.
+            # 2a. Upsert re-executed prelude / analysis phase rows first (idempotent), so a transient
+            # SeaDB failure here can be retried cleanly without hitting 409 on already-inserted drafts.
             phase_updates = []
             phase_inserts = []
             if valid_phase_outputs:
@@ -921,6 +901,27 @@ class AgentRunMaterializeView(APIView):
                     seadb_api.insert_rows(
                         project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), phase_inserts,
                     )
+
+            # 2b. Apply suggestion updates and inserts, then backfill persisted action:<pk> IDs onto
+            # new_drafts (which share object references with sanitized_drafts) for subsequent chat turns.
+            if updates:
+                seadb_api.update_rows(
+                    project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), updates,
+                )
+            if insert_rows:
+                insert_result = seadb_api.insert_rows(
+                    project_uuid, SchemaTables.AGENT_ACTIONS.table_name(), insert_rows,
+                )
+                inserted_pks = insert_result.get('pks') or []
+                if len(inserted_pks) != len(insert_rows):
+                    return api_error(
+                        status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        'Failed to persist regenerated suggestions.',
+                    )
+                for draft, pk in zip(new_drafts, inserted_pks):
+                    draft['suggestion_id'] = f'action:{pk}'
+
+            populate_email_reply_defaults(seadb_api, project_uuid, sanitized_drafts)
 
             # 3. Record a regeneration phase summary row and recompute aggregate suggestion status
             # only when at least one suggestion or phase row actually changed.
