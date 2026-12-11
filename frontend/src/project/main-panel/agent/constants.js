@@ -27,6 +27,9 @@ const SUGGESTIONS_STATUS = {
   FAILED: 'failed',
 };
 
+// Auto-confirm actions have no human approver; the backend records this identity.
+const AUTO_APPROVER = 'Agent';
+
 const ACTION_TYPE = {
   THOUGHT: 'thought',
   EVENT: 'event', // for compatible
@@ -136,4 +139,5 @@ const DEFAULT_VIEW_SOURCE_TEXT = gettext('View source');
 export {
   ACTION_STATUS, LOG_STATUS, ACTION_TYPE, SUGGESTION_TOOL_NAME_MAP, ACTION_ICON_MAPPER,
   RUN_STATUS, RUN_EVENT, RUN_EVENT_NAME, RUN_EVENT_VIEW_SOURCE_TEXT, DEFAULT_VIEW_SOURCE_TEXT, SUGGESTIONS_STATUS,
+  AUTO_APPROVER,
 };

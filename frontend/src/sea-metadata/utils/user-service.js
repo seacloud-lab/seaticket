@@ -13,14 +13,23 @@ class UserService {
 
   queryUser = (email, callback) => {
     if (!email) return;
+    if (this.emailUserMap[email]) {
+      // Cache hit: still run the callback so remounted consumers resolve the name.
+      callback && callback(this.emailUserMap);
+      return;
+    }
     this.waitingExecCallbacks.push(callback);
-    if (this.emailUserMap[email] || this.waitingQueryEmails.includes(email)) return;
+    if (this.waitingQueryEmails.includes(email)) return;
     this.waitingQueryEmails.push(email);
     this.startQueryUsers();
   };
 
   queryUsers = (emails, callback) => {
     if (!Array.isArray(emails) || emails.length === 0) return;
+    if (emails.every(email => this.emailUserMap[email])) {
+      callback && callback(this.emailUserMap);
+      return;
+    }
     let validEmails = [];
     emails.forEach(email => {
       this.waitingExecCallbacks.push(callback);

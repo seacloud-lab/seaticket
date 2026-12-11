@@ -30,6 +30,7 @@ from seahub.project.views import email_oauth, email_oauth_callback
 from seahub.project.oauth_utils import EmailOAuthUtils
 from seahub.project.utils import extract_email_addresses_to_display, get_email_oauth_callback_url
 from seahub.project.agent import AgentActionConfirmView
+from seahub.seadb_models.models import SchemaTables
 from seahub.project.models import ProjectAPIToken, ProjectConnectionOauth
 from seahub.project.token_connections import ProjectConnectionListByTokenView
 from seahub.portal.models import PortalCustomer
@@ -1203,6 +1204,12 @@ class TestAgentActionConfirmView:
 
         assert resp.status_code == 200
         assert resp.data['status'] == 'executed'
+        assert resp.data['approved_by'] == project_creator.username
+        action_updates = [
+            update_call for update_call in seadb_api.update_rows.call_args_list
+            if update_call.args[1] == SchemaTables.AGENT_ACTIONS.table_name()
+        ]
+        assert action_updates[-1].args[2][0]['row']['approved_by'] == project_creator.username
         move_mock.assert_called_once_with(config, ['<spam-1@example.com>'], None, None)
         email_seadb_api.mark_thread_deleted.assert_called_once_with(connection.id, 10)
 
