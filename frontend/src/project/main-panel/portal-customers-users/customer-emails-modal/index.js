@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Modal, ModalBody } from 'reactstrap';
 import { ModalHeader } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
-import { EMAIL_PROCESSING_STATUS_COLUMN } from '@/features/email-processing-status';
+import { INTERNAL_EMAIL_PROCESSING_STATUS_COLUMN } from '@/features/email-processing-status';
 import { portalAPI } from '@/portal/api';
 import { EMAIL_COLUMN_WIDTHS, EMAIL_COLUMNS, EMAIL_VIEWS_DATA, EMAIL_VIEW_DATA } from '@/portal/main-panel/team-emails/constants';
 import ResourceDetailsDialog from '@/project/components/resource-details-dialog';
@@ -13,7 +13,7 @@ import { CONNECTION_TYPE } from '../../connections/constants';
 
 import './index.css';
 
-const CUSTOMER_EMAIL_COLUMNS = [EMAIL_PROCESSING_STATUS_COLUMN, ...EMAIL_COLUMNS];
+const CUSTOMER_EMAIL_COLUMNS = [INTERNAL_EMAIL_PROCESSING_STATUS_COLUMN, ...EMAIL_COLUMNS];
 const CUSTOMER_EMAIL_COLUMN_ORDER = Object.fromEntries(CUSTOMER_EMAIL_COLUMNS.map(({ name }, index) => [name, index + 1]));
 const CUSTOMER_EMAIL_VIEW_DATA = {
   ...EMAIL_VIEW_DATA,

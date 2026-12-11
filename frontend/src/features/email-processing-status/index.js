@@ -24,3 +24,8 @@ export const EMAIL_PROCESSING_STATUS_COLUMN = {
   },
   formatter: <ProcessingStatusFormatter />,
 };
+
+export const INTERNAL_EMAIL_PROCESSING_STATUS_COLUMN = {
+  ...EMAIL_PROCESSING_STATUS_COLUMN,
+  formatter: <ProcessingStatusFormatter isInternal />,
+};

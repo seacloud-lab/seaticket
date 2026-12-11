@@ -4,7 +4,7 @@ import { gettext } from '@/constants';
 
 import './index.css';
 
-const ProcessingStatusFormatter = ({ value }) => {
+const ProcessingStatusFormatter = ({ value, isInternal = false }) => {
   const iconRef = useRef(null);
 
   let symbol;
@@ -12,11 +12,15 @@ const ProcessingStatusFormatter = ({ value }) => {
   switch (value) {
     case 'processed':
       symbol = 'check-circle-filled';
-      tooltip = gettext('Processed：Your email has been processed by our supporter. If it has been assigned a ticket, you can check the ticket’s status. If it has not been assigned a ticket, the process is complete.');
+      tooltip = isInternal
+        ? gettext('Processed: This email has been processed by the support team. If a ticket is linked, check its status. Otherwise, processing is complete.')
+        : gettext('Processed：Your email has been processed by our supporter. If it has been assigned a ticket, you can check the ticket’s status. If it has not been assigned a ticket, the process is complete.');
       break;
     case 'unprocessed':
       symbol = 'clock-filled';
-      tooltip = gettext('Processing：Your email is being processed by our supporter.');
+      tooltip = isInternal
+        ? gettext('Processing: This email is being processed by the support team.')
+        : gettext('Processing：Your email is being processed by our supporter.');
       break;
     case 'unavailable':
       symbol = 'question-circle-filled';
