@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CenteredError, CenteredLoading, IconButton } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
+import { PROCESSING_STATUS_COLUMN_WIDTH } from '@/features/email-processing-status';
 import { EmailThreadDetails } from '@/project/main-panel/connections/components/connection-resource-details';
 import SeaMetadata, { useMetadataController, VIEW_TOOL } from '@/sea-metadata';
 import { EVENT_BUS_TYPE } from '@/sea-metadata/constants';
@@ -8,7 +9,7 @@ import { CANVAS_RIGHT_INTERVAL, SEQUENCE_COLUMN_WIDTH } from '@/sea-metadata/con
 import { portalAPI } from '../../api';
 import { buildPortalPath, getPortalPathSegments } from '../../path-utils';
 import { EMAIL_COLUMN_WIDTHS, EMAIL_VIEWS_DATA, EMAIL_TABLE_NAME, EMAIL_LOCAL_STORAGE_PREFIX } from './constants';
-import { PROCESSING_STATUS_COLUMN_WIDTH, TEAM_EMAIL_COLUMNS, TEAM_EMAIL_COLUMN_ORDER, TEAM_EMAIL_VIEW_DATA } from './team-columns';
+import { TEAM_EMAIL_COLUMNS, TEAM_EMAIL_COLUMN_ORDER, TEAM_EMAIL_VIEW_DATA } from './team-columns';
 
 const VIEW_TOOLS = [VIEW_TOOL.FILTERS, VIEW_TOOL.SORTS, VIEW_TOOL.GROUPBYS];
 

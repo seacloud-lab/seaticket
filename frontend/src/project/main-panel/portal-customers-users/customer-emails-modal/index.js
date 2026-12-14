@@ -2,8 +2,9 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Modal, ModalBody } from 'reactstrap';
 import { ModalHeader } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
+import { INTERNAL_EMAIL_PROCESSING_STATUS_COLUMN } from '@/features/email-processing-status';
 import { portalAPI } from '@/portal/api';
-import { EMAIL_COLUMN_ORDER, EMAIL_COLUMN_WIDTHS, EMAIL_COLUMNS, EMAIL_VIEWS_DATA, EMAIL_VIEW_DATA } from '@/portal/main-panel/team-emails/constants';
+import { EMAIL_COLUMN_WIDTHS, EMAIL_COLUMNS, EMAIL_VIEWS_DATA, EMAIL_VIEW_DATA } from '@/portal/main-panel/team-emails/constants';
 import ResourceDetailsDialog from '@/project/components/resource-details-dialog';
 import { getInternalNetworkAddress } from '@/project/utils';
 import SeaMetadata, { useMetadataController } from '@/sea-metadata';
@@ -11,6 +12,13 @@ import { withSeaMetadataController } from '@/sea-metadata/controller-provider';
 import { CONNECTION_TYPE } from '../../connections/constants';
 
 import './index.css';
+
+const CUSTOMER_EMAIL_COLUMNS = [INTERNAL_EMAIL_PROCESSING_STATUS_COLUMN, ...EMAIL_COLUMNS];
+const CUSTOMER_EMAIL_COLUMN_ORDER = Object.fromEntries(CUSTOMER_EMAIL_COLUMNS.map(({ name }, index) => [name, index + 1]));
+const CUSTOMER_EMAIL_VIEW_DATA = {
+  ...EMAIL_VIEW_DATA,
+  columns_keys: CUSTOMER_EMAIL_COLUMNS.map(column => column.key),
+};
 
 const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
   const controller = useMetadataController();
@@ -21,9 +29,11 @@ const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
   const seaMetaDataRef = useRef(null);
 
   const columns = useMemo(() => {
-    return EMAIL_COLUMNS.map(column => {
-      if (column.key === 'subject') {
-        column.click = (row) => {
+    return CUSTOMER_EMAIL_COLUMNS.map(column => {
+      if (column.key !== 'subject') return { ...column };
+      return {
+        ...column,
+        click: (row) => {
           const { workspaceID, projectName } = window.app.pageOptions;
           const threadURL = getInternalNetworkAddress('connection', row.thread_id, {
             workspaceID,
@@ -31,9 +41,8 @@ const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
             connectionID: row.connection_id,
           });
           window.open(threadURL, '_blank', 'noopener,noreferrer');
-        };
-      }
-      return column;
+        },
+      };
     });
   }, []);
 
@@ -58,7 +67,7 @@ const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
       };
     }),
     getViews: () => Promise.resolve({ data: EMAIL_VIEWS_DATA }),
-    getView: () => Promise.resolve({ data: { view: EMAIL_VIEW_DATA } }),
+    getView: () => Promise.resolve({ data: { view: CUSTOMER_EMAIL_VIEW_DATA } }),
   }), [customer.id, projectUuid, columns]);
 
   const handleExpandRow = useCallback((row) => {
@@ -102,9 +111,9 @@ const CustomerEmailsModal = ({ projectUuid, customer, onClose }) => {
           localStorageNamePrefix={`seaqa-customer-emails-${projectUuid}-${customer.id}`}
           viewTools={[]}
           isShowViewInURL={false}
-          fixedColumnCount={1}
+          fixedColumnCount={2}
           settings={{ canManageView: false, canClearCells: false, canPasteCells: false, canDragFillCells: false, isShowViews: false }}
-          columnOrderRules={EMAIL_COLUMN_ORDER}
+          columnOrderRules={CUSTOMER_EMAIL_COLUMN_ORDER}
           columnWidthRules={EMAIL_COLUMN_WIDTHS}
           t={{ row: gettext('email'), rows: gettext('emails'), Row: gettext('Email'), Rows: gettext('Emails') }}
           expandRow={handleExpandRow}

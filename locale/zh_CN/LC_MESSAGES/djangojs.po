@@ -2262,6 +2262,16 @@ msgstr "处理状态"
 msgid "Processing"
 msgstr "处理中"
 
+#: frontend/src/features/email-processing-status/components/processing-status-formatter/index.js
+msgid "Processing: This email is being processed by the support team."
+msgstr "处理中：支持团队正在处理此邮件。"
+
+#: frontend/src/features/email-processing-status/components/processing-status-formatter/index.js
+msgid ""
+"Processed: This email has been processed by the support team. If a ticket is "
+"linked, check its status. Otherwise, processing is complete."
+msgstr "已处理：支持团队已处理此邮件。若已关联工单，请查看工单状态；若未关联工单，则处理已完成。"
+
 #: frontend/src/portal/main-panel/team-emails/constants.js
 #: frontend/src/portal/main-panel/team-emails/processing-status-formatter.js
 msgid "Status temporarily unavailable"

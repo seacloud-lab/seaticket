@@ -30,10 +30,10 @@ def _set_external_session(request, project_uuid, username):
     request.session['portal_external_project_uuid'] = str(project_uuid)
 
 
-def _mock_customer_email_queries(connection_id, threads, emails=()):
+def _mock_customer_email_queries(connection_id, threads, emails=(), *, run_rows=(), run_query_error=None):
     participant_pages = set()
 
-    def query_rows(_project_uuid, sql, *, convert_keys=True):
+    def query_rows(_project_uuid, sql, *, convert_keys=True, params=None):
         if f'FROM `email_thread_{connection_id}` AS email_thread' in sql:
             limit = int(sql.rsplit(' LIMIT ', 1)[1])
             return {'results': threads[:limit]}
@@ -45,6 +45,10 @@ def _mock_customer_email_queries(connection_id, threads, emails=()):
             thread_ids = set(map(int, sql.split(' IN (', 1)[1].split(')', 1)[0].split(',')))
             matching_emails = [email for email in emails if email['thread_id'] in thread_ids]
             return {'results': matching_emails[offset:offset + limit]}
+        if 'FROM `agent_runs`' in sql:
+            if run_query_error is not None:
+                raise run_query_error
+            return {'results': run_rows}
         raise AssertionError(f'Unexpected SQL: {sql}')
 
     seadb_api = Mock()
@@ -1234,7 +1238,14 @@ class TestPortalCustomerIssueAccess:
         assert response.data == {'records': [], 'has_more': False}
         seadb_api.assert_not_called()
 
-    def test_admin_can_list_emails_for_customer(self, factory, project_creator, real_project):
+    @pytest.mark.parametrize('run_status, run_query_error, expected_status', [
+        ('completed', None, 'processed'),
+        (None, None, 'unprocessed'),
+        pytest.param(None, ReadTimeout('Run query timed out'), 'unavailable', id='run-query-timeout'),
+    ])
+    def test_admin_can_list_emails_for_customer(
+        self, factory, project_creator, real_project, run_status, run_query_error, expected_status,
+    ):
         customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')
         connection = ProjectConnections(
             project_uuid=real_project.uuid,
@@ -1258,7 +1269,16 @@ class TestPortalCustomerIssueAccess:
             'tickets.due_date': '2026-02-01',
         }]
         emails = [{'thread_id': 17, 'email_from': 'Customer <customer@example.com>'}]
-        seadb_api = _mock_customer_email_queries(connection.id, threads, emails)
+        run_rows = [{
+            'owner_source_id': f'{connection.id}_17',
+            'owner_source_type': 'email',
+            'status': run_status,
+            'suggestions_status': 'none',
+            'bucket_size': 1,
+        }] if run_status else []
+        seadb_api = _mock_customer_email_queries(
+            connection.id, threads, emails, run_rows=run_rows, run_query_error=run_query_error,
+        )
 
         with patch('seahub.portal.apis.SeaDBAPI', return_value=seadb_api), \
                 patch('seahub.portal.apis.get_user_common_info', return_value={
@@ -1271,6 +1291,7 @@ class TestPortalCustomerIssueAccess:
         assert response.status_code == 200
         assert response.data['records'][0]['_pk'] == 17
         assert response.data['records'][0]['connection_id'] == connection.id
+        assert response.data['records'][0]['processing_status'] == expected_status
         assert response.data['records'][0]['ticket_pk'] == 29
         assert response.data['records'][0]['state'] == '0001'
         assert response.data['records'][0]['assignees'] == [{
@@ -1332,6 +1353,11 @@ class TestPortalCustomerIssueAccess:
         assert [sql.rsplit(' LIMIT ', 1)[1] for sql in participant_queries] == ['0, 10000', '10000, 10000']
         thread_ids_sql = ', '.join(str(record['_pk']) for record in records)
         assert all(f'`thread_id` IN ({thread_ids_sql})' in sql for sql in participant_queries)
+        run_query, = [
+            call for call in seadb_api.query_rows.call_args_list
+            if 'FROM `agent_runs`' in call.args[1]
+        ]
+        assert run_query.kwargs['params'][::2] == [f"{connection.id}_{record['_pk']}" for record in records]
 
     def test_customer_emails_allows_reload_limit_for_loaded_rows(self, factory, project_creator, real_project):
         customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')

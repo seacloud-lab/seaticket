@@ -2287,6 +2287,16 @@ msgstr ""
 msgid "Processing"
 msgstr ""
 
+#: frontend/src/features/email-processing-status/components/processing-status-formatter/index.js
+msgid "Processing: This email is being processed by the support team."
+msgstr ""
+
+#: frontend/src/features/email-processing-status/components/processing-status-formatter/index.js
+msgid ""
+"Processed: This email has been processed by the support team. If a ticket is "
+"linked, check its status. Otherwise, processing is complete."
+msgstr ""
+
 #: frontend/src/portal/main-panel/team-emails/constants.js
 #: frontend/src/portal/main-panel/team-emails/processing-status-formatter.js
 msgid "Status temporarily unavailable"
