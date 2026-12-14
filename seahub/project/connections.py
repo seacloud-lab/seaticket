@@ -58,7 +58,7 @@ from seahub.tickets.ticket_utils import build_linked_ticket_titles_map, get_tick
 from seahub.project.utils import LINKED_TICKET_SUPPORT_TYPES, send_connection_data_event, \
     email_thread_customer_domain_matches
 from seahub.settings import GITHUB_WEBHOOK_SECRET
-from seahub.project.github_issues_api import GitHubAPI, GitHubAppNotInstalled, validate_github_connection_config
+from seahub.project.github_issues_api import GitHubAPI, GitHubAppNotInstalled, GitHubIssueUpdateAPIError, validate_github_connection_config
 from seahub.utils.email_sender import toggle_send_email, EmailSendError, EmailConfigError
 from seahub.utils.mailbox_manager import move_emails_to_trash
 from seahub.project.discourse_api import DiscourseForumAPI, DiscourseForumAPIException
@@ -165,6 +165,8 @@ def update_github_issue_record(
     except GitHubAppNotInstalled:
         ProjectGithubAppInstallation.objects.filter(project_uuid=project_uuid, installation_id=installation_id).delete()
         raise GitHubIssueUpdateError('Installation_id is incorrect', status.HTTP_404_NOT_FOUND)
+    except GitHubIssueUpdateAPIError as e:
+        raise GitHubIssueUpdateError(str(e), e.status_code)
     except Exception as e:
         logger.error(f'github issue update error: {e}')
         response = getattr(e, 'response', None)
