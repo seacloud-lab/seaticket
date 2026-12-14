@@ -9,6 +9,12 @@ class GitHubAPIException(Exception):
     pass
 
 
+class GitHubIssueUpdateAPIError(GitHubAPIException):
+    def __init__(self, message, status_code):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class GitHubAppNotInstalled(Exception):
     pass
 
@@ -122,7 +128,43 @@ class GitHubAPI:
             return {}
 
         response = requests.patch(url, headers=self.headers, json=payload, timeout=self.timeout)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.HTTPError:
+            status_code = response.status_code
+            if status_code == 403:
+                try:
+                    error_data = response.json()
+                except ValueError:
+                    error_data = {}
+                message = error_data.get('message', '') if isinstance(error_data, dict) else ''
+                is_rate_limited = (
+                    response.headers.get('X-RateLimit-Remaining') == '0' or
+                    'Retry-After' in response.headers or
+                    (isinstance(message, str) and 'rate limit' in message.lower())
+                )
+                if is_rate_limited:
+                    raise GitHubIssueUpdateAPIError(
+                        'GitHub is temporarily rate limiting requests. Please try again later.', 429,
+                    )
+                raise GitHubIssueUpdateAPIError(
+                    'GitHub permission denied. Please check that the GitHub App has access to this repository.',
+                    403,
+                )
+            if status_code == 410:
+                raise GitHubIssueUpdateAPIError(
+                    'This GitHub issue has been deleted or is no longer available.', 410,
+                )
+            if status_code == 404:
+                raise GitHubIssueUpdateAPIError(
+                    'GitHub issue or repository was not found, or the GitHub App does not have access to it.',
+                    404,
+                )
+            if status_code == 429:
+                raise GitHubIssueUpdateAPIError(
+                    'Too many requests. Please try again later.', 429,
+                )
+            raise
         issue_data = response.json()
         return {
             'title': issue_data.get('title', ''),
