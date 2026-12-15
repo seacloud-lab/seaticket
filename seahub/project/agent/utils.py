@@ -140,6 +140,7 @@ def _serialize_action(action, with_trace=False):
         'statistics': action.get('statistics', ''),
         'created_at': action.get('created_at', ''),
         'executed_at': action.get('executed_at', ''),
+        'approved_by': action.get('approved_by') or '',
         'target_item_type': action.get('target_item_type', ''),
         'target_item_id': action.get('target_item_id', ''),
         'target_item_title': action.get('target_item_title', ''),
@@ -198,7 +199,7 @@ def get_agent_run_detail(seadb_api, project_uuid, run_id):
 
         actions_sql = "SELECT `_pk`, `run_id`, `target_item_type`, `target_item_id`, `target_item_title`, " \
             f"`action_type`, `tool_name`, `result`, `status`, `suggestion_reason`, `suggestion_content`, `suggestion_payload`, " \
-            f"`phase`, `prompt`, `input`, `statistics`, `created_at`, `executed_at`, `references`, `step`, `tool_arguments`, `observation` FROM `{SchemaTables.AGENT_ACTIONS.table_name()}` " \
+            f"`phase`, `prompt`, `input`, `statistics`, `created_at`, `executed_at`, `approved_by`, `references`, `step`, `tool_arguments`, `observation` FROM `{SchemaTables.AGENT_ACTIONS.table_name()}` " \
             f"WHERE `run_id` = {run_id} ORDER BY `created_at` ASC"
         actions_result = seadb_api.query_rows(project_uuid, actions_sql)
         actions = actions_result.get('results', [])
@@ -670,7 +671,7 @@ def _query_log_actions_by_runs(seadb_api, project_uuid, run_ids):
         "SELECT `_pk`, `run_id`, `action_type`, `tool_name`, `result`, `status`, "
         "`suggestion_reason`, `suggestion_content`, `suggestion_payload`, `references`, "
         "`target_item_type`, `target_item_id`, `target_item_title`, "
-        "`created_at`, `executed_at` "
+        "`created_at`, `executed_at`, `approved_by` "
         f"FROM `{actions_table}` "
         f"WHERE `run_id` IN ({run_ids_str}) "
         f"AND `action_type` IN ({action_types_str}) "
@@ -1312,7 +1313,12 @@ def build_regeneration_writes(
         if 'suggestion_payload' in changed:
             changed['suggestion_payload'] = json.dumps(changed['suggestion_payload'], ensure_ascii=False)
         if source['status'] == ACTION_STATUS_FAILED:
-            changed.update({'status': ACTION_STATUS_PENDING, 'result': '', 'executed_at': None})
+            changed.update({
+                'status': ACTION_STATUS_PENDING,
+                'result': '',
+                'executed_at': None,
+                'approved_by': '',
+            })
         updates.append({'pk': int(source['_pk']), 'row': changed})
     for suggestion_id in removed_suggestion_ids or []:
         source = existing.get(suggestion_id)

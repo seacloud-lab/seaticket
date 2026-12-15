@@ -342,6 +342,7 @@ class AgentActionConfirmView(APIView):
                     'status': execution['status'],
                     'result': execution['result'],
                     'executed_at': now,
+                    'approved_by': username,
                 },
             )
 
@@ -351,6 +352,7 @@ class AgentActionConfirmView(APIView):
                 'status': execution['status'],
                 'result': execution['result'],
                 'suggestions_status': suggestions_status,
+                'approved_by': username,
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
@@ -532,6 +534,7 @@ class AgentActionAutoExecuteView(APIView):
                 'status': execution['status'],
                 'result': execution['result'],
                 'executed_at': now,
+                'approved_by': AUTO_EXECUTION_USER,
             },
         )
 

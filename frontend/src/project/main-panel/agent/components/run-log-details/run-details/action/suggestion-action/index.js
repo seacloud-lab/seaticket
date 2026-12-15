@@ -5,9 +5,10 @@ import { Icon, IconTooltip, IconPopoverTip, IconButton, SecondaryBtn, toaster } 
 import { gettext } from '@/constants';
 import { useMetadata } from '@/project/hooks';
 import { TICKET_STATE_CONFIG, TICKET_STATE, TICKET } from '@/project/main-panel/tickets/constants';
+import { useCollaborators } from '@/sea-metadata';
 import { getRowById } from '@/sea-metadata/utils/row';
 import { removeTextHTMLMark } from '@/utils/remove-text-mark';
-import { ACTION_STATUS, SUGGESTION_TOOL_NAME_MAP } from '../../../../../constants';
+import { ACTION_STATUS, AUTO_APPROVER, SUGGESTION_TOOL_NAME_MAP } from '../../../../../constants';
 import { parseSuggestionActionResult, getAgentResource, getSuggestionTitle, parseEmailReplySuggestion, getEmailReplyDefaultTo } from '../../../../../utils';
 import RunLogTitle from '../../../../resource-title';
 import SuggestionTitle from '../../../suggestion-title';
@@ -24,6 +25,7 @@ const SuggestionAction = ({
   onViewContent,
 }) => {
   const [isConfirming, setIsConfirming] = useState(false);
+  const [approverName, setApproverName] = useState('');
   const {
     id,
     status,
@@ -32,12 +34,29 @@ const SuggestionAction = ({
     suggestion_content,
     suggestion_reason,
     target_item_type,
+    approved_by,
   } = action;
 
   const suggestionTitle = useMemo(() => getSuggestionTitle(action), [action]);
   const resource = useMemo(() => getAgentResource(action), [action]);
   const defaultReplyTo = useMemo(() => getEmailReplyDefaultTo(action), [action]);
   const { typesData } = useMetadata();
+  const { getCollaborator, queryUser } = useCollaborators();
+
+  useEffect(() => {
+    if (!approved_by || approved_by === AUTO_APPROVER) {
+      setApproverName('');
+      return;
+    }
+    const collaborator = getCollaborator(approved_by);
+    if (collaborator) {
+      setApproverName(collaborator.name);
+      return;
+    }
+    queryUser(approved_by, (userMap) => {
+      setApproverName(userMap?.[approved_by]?.name || '');
+    });
+  }, [approved_by, getCollaborator, queryUser]);
 
   const handleConfirm = useCallback((e) => {
     e.stopPropagation();
@@ -283,6 +302,13 @@ const SuggestionAction = ({
                 parsedResult.message
               )}
             </span>
+          </div>
+        )}
+        {isCompletedStatus && approved_by && (
+          <div className="seaqa-agent-action-suggestion-approver text-secondary font-size-12 mt-1">
+            {approved_by === AUTO_APPROVER
+              ? gettext('Automatically approved')
+              : `${gettext('Approved by')} ${approverName || approved_by}`}
           </div>
         )}
         {isFailedStatus && (

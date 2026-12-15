@@ -14,6 +14,7 @@ from seahub.project.agent.utils import (
     _query_run_status_counts,
     _reformat_actions,
     _refresh_run_suggestions_status,
+    _serialize_action,
     cancel_agent_log_pending_actions,
     get_agent_log_runs,
     get_portal_email_processing_statuses,
@@ -1037,7 +1038,8 @@ def limited_seadb():
                        '`action_type` TEXT, `tool_name` TEXT, `result` TEXT, '
                        '`suggestion_reason` TEXT, `suggestion_content` TEXT, `suggestion_payload` TEXT, '
                        '`references` TEXT, `target_item_type` TEXT, `target_item_id` TEXT, '
-                       '`target_item_title` TEXT, `created_at` TEXT, `executed_at` TEXT)')
+                       '`target_item_title` TEXT, `created_at` TEXT, `executed_at` TEXT, '
+                       '`approved_by` TEXT)')
     for run_id, run_status in [(7, 'completed'), (8, 'failed')]:
         connection.execute(
             f'INSERT INTO `{runs_table}` '
@@ -1248,3 +1250,52 @@ def test_validate_materialize_suggestions_rejects_non_positive_integer_ticket_ta
     with pytest.raises(RegenerationValidationError, match='Ticket suggestion tags must be an array of positive integers'):
         validate_materialize_suggestions(seadb_api, 'project-1', run, [], [draft])
 
+
+def test_serialize_action_includes_approved_by():
+    data = _serialize_action({'_pk': 1, 'approved_by': 'owner@example.com'})
+
+    assert data['approved_by'] == 'owner@example.com'
+
+
+def test_get_agent_log_runs_returns_approved_by():
+    seadb_api = Mock()
+    seadb_api.query_rows.side_effect = [
+        {'results': [{'_pk': 7, 'status': 'completed', 'suggestions_status': 'resolved'}]},
+        {'results': [{
+            '_pk': 1,
+            'run_id': 7,
+            'action_type': 'suggestion',
+            'status': 'executed',
+            'approved_by': 'owner@example.com',
+        }]},
+    ]
+
+    runs = get_agent_log_runs(seadb_api, 'project-1', '42', 'ticket')['runs']
+
+    assert runs[0]['actions'][0]['approved_by'] == 'owner@example.com'
+
+
+def test_auto_execute_records_agent_as_approver():
+    from seahub.project.agent.agent import AgentActionAutoExecuteView
+    from seahub.project.agent.action_executor import AUTO_EXECUTION_USER
+
+    seadb_api = Mock()
+    seadb_api.query_rows.side_effect = [
+        {'results': [{'_pk': 2, 'run_id': 7, 'status': 'pending', 'tool_name': 'suggest_reply'}]},
+        {'results': [{'status': 'executed'}]},
+        {'results': [{'status': 'executed'}]},
+    ]
+
+    with patch('seahub.project.agent.agent.AgentActionExecutor') as executor_cls:
+        executor_cls.return_value.execute_action.return_value = {
+            'success': True, 'status': 'executed', 'result': 'ok',
+        }
+        AgentActionAutoExecuteView()._execute_one(
+            seadb_api, Mock(), 'project-1', 2, {'suggest_reply': True},
+        )
+
+    action_updates = [
+        call for call in seadb_api.update_rows.call_args_list
+        if call.args[1] == SchemaTables.AGENT_ACTIONS.table_name()
+    ]
+    assert action_updates[-1].args[2][0]['row']['approved_by'] == AUTO_EXECUTION_USER
