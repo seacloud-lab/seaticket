@@ -124,7 +124,7 @@ const Portal = () => {
           });
         });
       };
-      if (!isExternalUser) {
+      if (isAnonymous) {
         APIRef.current.listUserInfo = (_projectUuid, userIdList) => {
           return new Promise((resolve, reject) => {
             resolve({
