@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { IconButton, ResizeBar } from '@/components';
+import { IconButton, IconPopoverTip, ResizeBar } from '@/components';
 import { gettext } from '@/constants';
 
 import './index.css';
@@ -40,7 +40,22 @@ const SidePanelKnowledgeGap = ({ row, onToggle }) => {
           <div className="seaqa-knowledge-gap-section-text">{row.gap_suggestion}</div>
         </div>
         <div className="seaqa-knowledge-gap-section">
-          <div className="seaqa-knowledge-gap-section-title">{gettext('Conversation')}</div>
+          <div className="seaqa-knowledge-gap-section-title d-flex align-items-center">
+            {gettext('Conversation')}
+            <IconPopoverTip
+              className="seaqa-knowledge-gap-conversation-help"
+              tabIndex={0}
+              role="button"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  event.currentTarget.click();
+                }
+              }}
+              aria-label={gettext('Conversation')}
+              tip={gettext('The original question and the assistant’s reply that revealed this knowledge gap.')}
+            />
+          </div>
           <div className="seaqa-knowledge-gap-message">
             <div className="seaqa-knowledge-gap-message-role">{gettext('User')}</div>
             <div className="seaqa-knowledge-gap-message-text">{row.question}</div>
