@@ -122,20 +122,24 @@ const Comment = ({
     });
   }, [comment.creator, getCollaborator, queryUser]);
 
+  const creatorName = creator?.name || (isObject(comment.creator) ? comment.creator.name : comment.creator) || '';
+  const avatarUrl = comment.via_agent
+    ? `${mediaUrl}/img/agent-avatar.png`
+    : creator?.avatar_url || `${mediaUrl.replace(/\/$/, '')}/avatars/default.png`;
+
   const renderAvatar = useCallback(() => {
     return (
       <div className="seaqa-project-ticket-comment-user-avatar">
-        <img src={comment.via_agent ? `${mediaUrl}/img/agent-avatar.png` : creator.avatar_url} alt={creator.name} />
+        <img src={avatarUrl} alt={creatorName} />
       </div>
     );
-  }, [creator.avatar_url, creator.name, comment.via_agent]);
+  }, [avatarUrl, creatorName]);
 
   const renderOperationLog = useCallback(() => {
     const { created_time, via_agent: isViaAgent } = comment;
-    const approverLabel = creator?.name || (isObject(comment.creator) ? comment.creator.name : comment.creator) || '';
     const userName = isViaAgent
-      ? `${gettext('SeaTicket AI')} (${gettext('Approved by')} ${approverLabel})`
-      : approverLabel;
+      ? `${gettext('SeaTicket AI')} (${gettext('Approved by')} ${creatorName})`
+      : creatorName;
     return (
       <>
         {isSmallScreen && renderAvatar()}
@@ -146,7 +150,7 @@ const Comment = ({
         <span className="seaqa-project-ticket-comment-time">{created_time}</span>
       </>
     );
-  }, [isShowStatus, isSmallScreen, creator, comment, renderAvatar]);
+  }, [isShowStatus, isSmallScreen, creatorName, comment, renderAvatar]);
 
   const isEditComment = !readonly && (onDelete || onModify);
 
