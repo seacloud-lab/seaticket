@@ -303,7 +303,6 @@ class Options extends Component {
       <ClickOutside onClickOutside={this.props.onClickOutside}>
         <div
           {...this.props.menuAttributes}
-          tabIndex={-1}
           className={classnames('seaqa-select-options-container', className, { 'searchable': searchable })}
           ref={ref => this.optionsContainerRef = ref}
           style={this.initStyle}
