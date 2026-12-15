@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton, SearchInput } from '@/components';
 import { gettext, KeyCodes } from '@/constants';
+import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import { EVENT_BUS_TYPE } from '../../constants';
 import { useSeaMetadataContext } from '../../context-provider';
-import { handleButtonKeyDown } from '../../utils/keyboard';
 
 import './index.css';
 

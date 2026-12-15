@@ -1,5 +1,6 @@
 import React from 'react';
 import classnames from 'classnames';
+import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import Icon from '../../icon';
 
 import './index.css';
@@ -16,6 +17,11 @@ const SelectTrigger = ({
   onClick,
   children,
 }) => {
+  const props = disabled ? {} : {
+    tabIndex: 0,
+    onKeyDown: handleButtonKeyDown,
+  };
+
   return (
     <div
       ref={innerRef}
@@ -27,6 +33,7 @@ const SelectTrigger = ({
       )}
       id={id}
       onClick={onClick}
+      { ...props }
     >
       <div className="seaqa-select-container">
         <div className="selected-option">
