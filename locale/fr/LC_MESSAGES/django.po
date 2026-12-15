@@ -3,8 +3,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: seaqa-web\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-04 15:45+0800\n"
-"PO-Revision-Date: 2026-11-04 09:14\n"
+"POT-Creation-Date: 2026-12-15 15:35+0800\n"
+"PO-Revision-Date: 2026-12-15 07:36\n"
 "Last-Translator: \n"
 "Language-Team: French\n"
 "Language: fr\n"
@@ -18,12 +18,12 @@ msgstr ""
 "X-Crowdin-File: django.po\n"
 "X-Crowdin-File-ID: 4\n"
 
-#: seahub/api2/endpoints/admin/account.py:130 seahub/api2/endpoints/user.py:107
+#: seahub/api2/endpoints/admin/account.py:130 seahub/api2/endpoints/user.py:106
 #: seahub/api2/views.py:205
 msgid "Name is too long (maximum is 64 characters)"
 msgstr "Le nom est trop long (64 caractères maximum)"
 
-#: seahub/api2/endpoints/admin/account.py:134 seahub/api2/endpoints/user.py:111
+#: seahub/api2/endpoints/admin/account.py:134 seahub/api2/endpoints/user.py:110
 #: seahub/api2/views.py:209 seahub/forms.py:34 seahub/profile/forms.py:27
 msgid "Name should not include '/'."
 msgstr "Le nom ne doit pas contenir de '/'."
@@ -44,15 +44,15 @@ msgstr "L'identifiant de connexion %s existe déjà."
 #: seahub/api2/endpoints/admin/group_members.py:287
 #: seahub/api2/endpoints/admin/group_projects.py:49
 #: seahub/api2/endpoints/admin/group_projects.py:85
-#: seahub/api2/endpoints/org_admin/groups.py:669
-#: seahub/api2/endpoints/org_admin/groups.py:717
+#: seahub/api2/endpoints/org_admin/groups.py:677
+#: seahub/api2/endpoints/org_admin/groups.py:725
 msgid "Workspace not found"
 msgstr "Espace de travail non trouvé"
 
 #: seahub/api2/endpoints/admin/group_members.py:173
-#: seahub/api2/endpoints/group_members.py:139
-#: seahub/api2/endpoints/group_members.py:371
-#: seahub/api2/endpoints/org_admin/groups.py:518 seahub/group/views.py:151
+#: seahub/api2/endpoints/group_members.py:143
+#: seahub/api2/endpoints/group_members.py:375
+#: seahub/api2/endpoints/org_admin/groups.py:526 seahub/group/views.py:151
 msgid "Number of group members exceeds limit."
 msgstr "Le nombre de membres du groupe dépasse la limite."
 
@@ -62,29 +62,29 @@ msgid "Group not found."
 msgstr "Groupe non trouvé."
 
 #: seahub/api2/endpoints/admin/group_projects.py:90
-#: seahub/api2/endpoints/org_admin/groups.py:722 seahub/project/views.py:230
-#: seahub/project/views.py:235 seahub/project/views.py:838
-#: seahub/project/views.py:843
+#: seahub/api2/endpoints/org_admin/groups.py:730 seahub/project/views.py:305
+#: seahub/project/views.py:310 seahub/project/views.py:916
+#: seahub/project/views.py:921
 msgid "Project not found."
 msgstr "Projet non trouvé."
 
 #: seahub/api2/endpoints/admin/groups.py:117
 #: seahub/api2/endpoints/groups.py:112 seahub/api2/endpoints/groups.py:226
 #: seahub/api2/endpoints/org_admin/groups.py:101
-#: seahub/api2/endpoints/org_admin/groups.py:291
+#: seahub/api2/endpoints/org_admin/groups.py:299
 msgid "Group name can only contain letters, numbers, blank, hyphen, dot, single quote or underscore"
 msgstr "Le nom du groupe ne peut contenir que des lettres, des chiffres, des espaces, des traits d'union, des points, des guillemets simples ou des traits de soulignement"
 
 #: seahub/api2/endpoints/admin/groups.py:124
 #: seahub/api2/endpoints/groups.py:117 seahub/api2/endpoints/groups.py:231
 #: seahub/api2/endpoints/org_admin/groups.py:129
-#: seahub/api2/endpoints/org_admin/groups.py:296
+#: seahub/api2/endpoints/org_admin/groups.py:304
 msgid "There is already a group with that name."
 msgstr "Il existe déjà un groupe portant ce nom."
 
 #: seahub/api2/endpoints/admin/groups.py:208
 #: seahub/api2/endpoints/groups.py:259
-#: seahub/api2/endpoints/org_admin/groups.py:257
+#: seahub/api2/endpoints/org_admin/groups.py:265
 #, python-format
 msgid "User %s is already group owner."
 msgstr "L'utilisateur %s est déjà le propriétaire du groupe."
@@ -92,7 +92,7 @@ msgstr "L'utilisateur %s est déjà le propriétaire du groupe."
 #: seahub/api2/endpoints/admin/groups.py:267
 #: seahub/api2/endpoints/admin/org_groups.py:116
 #: seahub/api2/endpoints/groups.py:315
-#: seahub/api2/endpoints/org_admin/groups.py:343
+#: seahub/api2/endpoints/org_admin/groups.py:351
 msgid "Cannot delete group with projects"
 msgstr "Impossible de supprimer un groupe contenant des projets"
 
@@ -168,13 +168,13 @@ msgstr "Le mot de passe a été réinitialisé avec succès à %(passwd)s pour l
 msgid "Successfully reset password to %(passwd)s for user %(user)s But email notification can not be sent, because email service is not properly configured."
 msgstr "Le mot de passe a été réinitialisé avec succès à %(passwd)s pour l'utilisateur %(user)s. Cependant, la notification par e-mail n'a pas pu être envoyée car le service de messagerie n'est pas correctement configuré."
 
-#: seahub/api2/endpoints/group_members.py:128
-#: seahub/api2/endpoints/group_members.py:340
+#: seahub/api2/endpoints/group_members.py:132
+#: seahub/api2/endpoints/group_members.py:344
 #, python-format
 msgid "User %s is already a group member."
 msgstr "L'utilisateur %s est déjà membre du groupe."
 
-#: seahub/api2/endpoints/group_members.py:350
+#: seahub/api2/endpoints/group_members.py:354
 #: seahub/api2/endpoints/org_admin/two_factor_auth.py:52
 #: seahub/api2/endpoints/org_admin/two_factor_auth.py:91
 #: seahub/api2/endpoints/org_admin/users.py:257
@@ -195,7 +195,7 @@ msgstr "Le nombre de groupes dépasse la limite de %s."
 #: seahub/api2/endpoints/org_admin/settings.py:54
 #: seahub/api2/endpoints/org_admin/settings.py:72
 #: seahub/api2/endpoints/org_admin/settings.py:104 seahub/auth/views.py:326
-#: seahub/auth/views.py:340 seahub/oauth/views.py:252 seahub/oauth/views.py:264
+#: seahub/auth/views.py:340 seahub/oauth/views.py:244 seahub/oauth/views.py:256
 #: seahub/views/sso.py:98
 msgid "Feature is not enabled."
 msgstr "La fonctionnalité n'est pas activée."
@@ -207,8 +207,8 @@ msgid "%(ext)s is an invalid file extension. Authorized extensions are : %(valid
 msgstr "%(ext)s est une extension de fichier invalide. Les extensions autorisées sont : %(valid_exts_list)s"
 
 #: seahub/api2/endpoints/org_admin/settings.py:91
-#: seahub/api2/endpoints/user_avatar.py:43 seahub/portal/apis.py:166
-#: seahub/portal/apis.py:229 seahub/utils/error_msg.py:13
+#: seahub/api2/endpoints/user_avatar.py:43 seahub/portal/apis.py:172
+#: seahub/portal/apis.py:235 seahub/utils/error_msg.py:13
 #, python-format
 msgid "Your file is too big (%(size)s), the maximum allowed size is %(max_valid_size)s"
 msgstr "Votre fichier est trop volumineux (%(size)s), la taille maximale autorisée est %(max_valid_size)s"
@@ -222,63 +222,63 @@ msgstr "L'utilisateur %s existe déjà."
 
 #: seahub/api2/endpoints/org_admin/users.py:580
 #: seahub/api2/endpoints/org_admin/users.py:622 seahub/auth/forms.py:135
-#: seahub/portal/apis.py:2864
+#: seahub/portal/apis.py:3060
 msgid "Failed to send email, email service is not properly configured, please contact administrator."
 msgstr "Échec de l'envoi de l'e-mail, le service de messagerie n'est pas correctement configuré, veuillez contacter l'administrateur."
 
-#: seahub/api2/endpoints/project.py:189 seahub/portal/views.py:95
-#: seahub/portal/views.py:197 seahub/portal/views.py:211
-#: seahub/portal/views.py:228 seahub/portal/views.py:344
-#: seahub/project/views.py:57
+#: seahub/api2/endpoints/project.py:209 seahub/portal/views.py:102
+#: seahub/portal/views.py:213 seahub/portal/views.py:232
+#: seahub/portal/views.py:249 seahub/portal/views.py:365
+#: seahub/project/views.py:59
 msgid "This project does not exist"
 msgstr "Ce projet n'existe pas"
 
-#: seahub/api2/endpoints/project.py:323 seahub/api2/endpoints/project.py:341
+#: seahub/api2/endpoints/project.py:343 seahub/api2/endpoints/project.py:361
 #, python-format
 msgid "Project %s already exists in this workspace."
 msgstr "Le projet %s existe déjà dans cet espace de travail."
 
-#: seahub/api2/endpoints/project.py:338 seahub/api2/endpoints/project.py:496
+#: seahub/api2/endpoints/project.py:358 seahub/api2/endpoints/project.py:526
 msgid "Project name contains illegal characters"
 msgstr "Le nom du projet contient des caractères interdits"
 
-#: seahub/api2/endpoints/project.py:384
+#: seahub/api2/endpoints/project.py:404
 msgid "Project name is invalid"
 msgstr "Le nom du projet est invalide"
 
-#: seahub/api2/endpoints/project.py:404
+#: seahub/api2/endpoints/project.py:424
 #, python-brace-format
 msgid "Project {project_name} not found."
 msgstr "Projet {project_name} non trouvé."
 
-#: seahub/api2/endpoints/project.py:408
+#: seahub/api2/endpoints/project.py:428
 #, python-brace-format
 msgid "{new_project_name} exists."
 msgstr "{new_project_name} existe."
 
-#: seahub/api2/endpoints/project.py:444
+#: seahub/api2/endpoints/project.py:464
 #, python-brace-format
 msgid "{target_project_name} exists."
 msgstr "{target_project_name} existe."
 
-#: seahub/api2/endpoints/project.py:467
+#: seahub/api2/endpoints/project.py:491
 msgid "Project prompt contains disallowed tag-like content."
 msgstr "L'invite du projet contient du contenu de type balise non autorisé."
 
-#: seahub/api2/endpoints/project.py:473
+#: seahub/api2/endpoints/project.py:504
 msgid "Portal chat prompt contains disallowed tag-like content."
 msgstr "L'invite de chat du portail contient un contenu de type balise non autorisé."
 
-#: seahub/api2/endpoints/project.py:479
+#: seahub/api2/endpoints/project.py:509
 msgid "Ticket processing rules must be text, and cannot contain tag-like content."
 msgstr "Les règles de traitement des tickets doivent être du texte et ne peuvent pas contenir de contenu de type balise."
 
-#: seahub/api2/endpoints/user.py:95 seahub/api2/endpoints/user.py:102
-#: seahub/api2/endpoints/user.py:161
+#: seahub/api2/endpoints/user.py:94 seahub/api2/endpoints/user.py:101
+#: seahub/api2/endpoints/user.py:157
 msgid "Feature disabled."
 msgstr "Fonctionnalité désactivée."
 
-#: seahub/api2/endpoints/user.py:176
+#: seahub/api2/endpoints/user.py:172
 msgid "The email has been bound by someone else!"
 msgstr "L'e-mail a été lié par quelqu'un d'autre !"
 
@@ -408,6 +408,10 @@ msgid "Account %(account)s froze on %(site)s."
 msgstr "Le compte %(account)s a été gelé sur %(site)s."
 
 #: seahub/base/management/commands/createsuperuser.py:26
+msgid "Email address excced limit."
+msgstr "La longueur de l'adresse e-mail dépasse la limite."
+
+#: seahub/base/management/commands/createsuperuser.py:28
 msgid "Enter a valid e-mail address."
 msgstr "Entrez une adresse e-mail valide."
 
@@ -496,9 +500,9 @@ msgstr "Seul le personnel du groupe peut supprimer des membres"
 msgid "Can not remove myself"
 msgstr "Impossible de me supprimer moi-même"
 
-#: seahub/group/views.py:98 seahub/portal/views.py:215
-#: seahub/portal/views.py:350 seahub/project/views.py:74
-#: seahub/project/views.py:78
+#: seahub/group/views.py:98 seahub/portal/views.py:236
+#: seahub/portal/views.py:371 seahub/project/views.py:75
+#: seahub/project/views.py:89
 msgid "Permission denied"
 msgstr "Permission refusée"
 
@@ -562,7 +566,7 @@ msgid "Confirm Password"
 msgstr "Confirmez le mot de passe"
 
 #: seahub/invitations/templates/invitations/token_view.html:30
-#: seahub/templates/organizations/org_register.html:49
+#: seahub/templates/organizations/org_register.html:54
 #: seahub/templates/registration/password_change_form.html:38
 #: seahub/templates/registration/password_reset_confirm.html:172
 #: seahub/templates/registration/password_reset_form.html:54
@@ -575,7 +579,7 @@ msgstr "Soumettre"
 #: seahub/templates/registration/password_change_form.html:65
 #: seahub/templates/registration/password_reset_confirm.html:219
 #: seahub/templates/registration/password_set_form.html:51
-#: seahub/templates/registration/registration_form.html:127
+#: seahub/templates/registration/registration_form.html:132
 #: seahub/templates/sysadmin/sudo_mode.html:58
 msgid "Password cannot be blank"
 msgstr "Le mot de passe ne peut pas être vide"
@@ -584,7 +588,7 @@ msgstr "Le mot de passe ne peut pas être vide"
 #: seahub/templates/registration/password_change_form.html:69
 #: seahub/templates/registration/password_reset_confirm.html:223
 #: seahub/templates/registration/password_set_form.html:55
-#: seahub/templates/registration/registration_form.html:131
+#: seahub/templates/registration/registration_form.html:136
 msgid "Please enter the password again"
 msgstr "Veuillez saisir à nouveau le mot de passe"
 
@@ -593,31 +597,31 @@ msgstr "Veuillez saisir à nouveau le mot de passe"
 #: seahub/templates/registration/password_change_form.html:73
 #: seahub/templates/registration/password_reset_confirm.html:227
 #: seahub/templates/registration/password_set_form.html:59
-#: seahub/templates/registration/registration_form.html:135
+#: seahub/templates/registration/registration_form.html:140
 msgid "Passwords don't match"
 msgstr "Les mots de passe ne correspondent pas"
 
 #: seahub/invitations/views.py:22 seahub/invitations/views.py:32
-#: seahub/invitations/views.py:59 seahub/portal/views.py:287
-#: seahub/portal/views.py:292 seahub/portal/views.py:306
-#: seahub/portal/views.py:310 seahub/portal/views.py:312
-#: seahub/portal/views.py:328
+#: seahub/invitations/views.py:59 seahub/portal/views.py:308
+#: seahub/portal/views.py:313 seahub/portal/views.py:327
+#: seahub/portal/views.py:331 seahub/portal/views.py:333
+#: seahub/portal/views.py:349
 msgid "Invitation link is invalid or expired."
 msgstr "Le lien d'invitation est invalide ou a expiré."
 
-#: seahub/knowledge_base/knowledge_base.py:176 seahub/portal/apis.py:305
-#: seahub/portal/apis.py:716 seahub/portal/apis.py:1145
-#: seahub/portal/apis.py:1786 seahub/project/connections.py:728
-#: seahub/tickets/tickets.py:190
+#: seahub/knowledge_base/knowledge_base.py:176 seahub/portal/apis.py:311
+#: seahub/portal/apis.py:719 seahub/portal/apis.py:1262
+#: seahub/portal/apis.py:1912 seahub/project/connections.py:741
+#: seahub/tickets/tickets.py:194
 msgid "There are errors with the filters. Please correct them."
 msgstr "Il y a des erreurs avec les filtres. Veuillez les corriger."
 
-#: seahub/knowledge_base/models.py:89 seahub/project/constants.py:355
-#: seahub/project/constants.py:374 seahub/project/constants.py:393
-#: seahub/project/constants.py:412 seahub/project/constants.py:431
-#: seahub/project/constants.py:450 seahub/project/constants.py:469
-#: seahub/project/constants.py:488 seahub/project/constants.py:507
-#: seahub/project/constants.py:526
+#: seahub/knowledge_base/models.py:91 seahub/project/constants.py:359
+#: seahub/project/constants.py:378 seahub/project/constants.py:397
+#: seahub/project/constants.py:416 seahub/project/constants.py:435
+#: seahub/project/constants.py:454 seahub/project/constants.py:473
+#: seahub/project/constants.py:492 seahub/project/constants.py:511
+#: seahub/project/constants.py:530
 msgid "All"
 msgstr "Tout"
 
@@ -689,25 +693,25 @@ msgstr "Heure"
 msgid "Go check out at the following page:"
 msgstr "Allez vérifier sur la page suivante :"
 
-#: seahub/oauth/views.py:84 seahub/oauth/views.py:107 seahub/oauth/views.py:177
-#: seahub/oauth/views.py:193 seahub/templates/remote_user/error.html:8
+#: seahub/oauth/views.py:76 seahub/oauth/views.py:99 seahub/oauth/views.py:169
+#: seahub/oauth/views.py:185 seahub/templates/remote_user/error.html:8
 msgid "Error, please contact administrator."
 msgstr "Erreur, veuillez contacter l'administrateur."
 
-#: seahub/oauth/views.py:153
+#: seahub/oauth/views.py:145
 msgid "Error, please contact administrator: token might be expired or security code is not valid."
 msgstr "Erreur, veuillez contacter l'administrateur : le jeton a peut-être expiré ou le code de sécurité n'est pas valide."
 
-#: seahub/oauth/views.py:196
+#: seahub/oauth/views.py:188
 #: seahub/templates/remote_user/create_unknown_user_false.html:8
 msgid "Error, new user registration is not allowed, please contact administrator."
 msgstr "Erreur, l'inscription de nouveaux utilisateurs n'est pas autorisée, veuillez contacter l'administrateur."
 
-#: seahub/oauth/views.py:219
+#: seahub/oauth/views.py:211
 msgid "Error, please contact administrator: contact_email must be unique and might already be in use."
 msgstr "Erreur, veuillez contacter l'administrateur : contact_email doit être unique et est peut-être déjà utilisé."
 
-#: seahub/oauth/views.py:232 seahub/templates/remote_user/not_active.html:6
+#: seahub/oauth/views.py:224 seahub/templates/remote_user/not_active.html:6
 msgid "Your account is created successfully, please wait for administrator to activate your account."
 msgstr "Votre compte a été créé avec succès, veuillez attendre que l'administrateur l'active."
 
@@ -720,45 +724,50 @@ msgid "Failed to send email"
 msgstr "Échec de l'envoi de l'e-mail"
 
 #: seahub/organizations/views.py:372 seahub/profile/views.py:212
-#: seahub/utils/__init__.py:77
+#: seahub/utils/__init__.py:76
 msgid "Internal Server Error"
 msgstr "Erreur interne du serveur"
 
-#: seahub/portal/apis.py:2859
+#: seahub/portal/apis.py:3055
 msgid "The user is already a member of your team. Cannot invite the user to the portal."
 msgstr "L'utilisateur est déjà membre de votre équipe. Impossible d'inviter l'utilisateur sur le portail."
 
-#: seahub/portal/apis.py:3106 seahub/templates/portal_login.html:58
+#: seahub/portal/apis.py:3304 seahub/templates/portal_login.html:65
 msgid "If the email is eligible, a login code has been sent."
 msgstr "Si l'e-mail est éligible, un code de connexion a été envoyé."
 
-#: seahub/portal/apis.py:3136 seahub/templates/portal/email_login_code.html:5
+#: seahub/portal/apis.py:3334 seahub/templates/portal/email_login_code.html:5
 msgid "Your login code"
 msgstr "Votre code de connexion"
 
-#: seahub/portal/views.py:102 seahub/portal/views.py:199
-#: seahub/portal/views.py:213 seahub/portal/views.py:234
-#: seahub/portal/views.py:298 seahub/portal/views.py:358
-#: seahub/project/views.py:83
+#: seahub/portal/portal_utils.py:196
+#: seahub/templates/portal/issue_reply_email.html:6
+msgid "Your issue has a new reply"
+msgstr "Votre ticket a reçu une nouvelle réponse"
+
+#: seahub/portal/views.py:109 seahub/portal/views.py:215
+#: seahub/portal/views.py:234 seahub/portal/views.py:255
+#: seahub/portal/views.py:319 seahub/portal/views.py:379
+#: seahub/project/views.py:94
 msgid "Portal is not enabled"
 msgstr "Le portail n'est pas activé"
 
-#: seahub/portal/views.py:206
+#: seahub/portal/views.py:227
 msgid "Preview link is invalid or expired."
 msgstr "Le lien de prévisualisation est invalide ou a expiré."
 
-#: seahub/portal/views.py:272 seahub/portal/views.py:277
+#: seahub/portal/views.py:293 seahub/portal/views.py:298
 msgid "Password invalid"
 msgstr "Mot de passe invalide"
 
 #: seahub/profile/forms.py:24 seahub/profile/views.py:164
-#: seahub/profile/views.py:169 seahub/project/views.py:119
-#: seahub/project/views.py:151 seahub/project/views.py:241
-#: seahub/project/views.py:335 seahub/project/views.py:379
-#: seahub/project/views.py:435 seahub/project/views.py:490
-#: seahub/project/views.py:555 seahub/project/views.py:616
-#: seahub/project/views.py:688 seahub/project/views.py:732
-#: seahub/project/views.py:794 seahub/project/views.py:849
+#: seahub/profile/views.py:169 seahub/project/views.py:131
+#: seahub/project/views.py:223 seahub/project/views.py:316
+#: seahub/project/views.py:408 seahub/project/views.py:452
+#: seahub/project/views.py:508 seahub/project/views.py:563
+#: seahub/project/views.py:630 seahub/project/views.py:691
+#: seahub/project/views.py:766 seahub/project/views.py:810
+#: seahub/project/views.py:872 seahub/project/views.py:927
 msgid "Permission denied."
 msgstr "Permission refusée."
 
@@ -838,14 +847,14 @@ msgid "Cannot create Portal issue reply: empty content."
 msgstr "Impossible de créer une réponse de problème Portal : contenu vide."
 
 #: seahub/project/agent/action_executor.py:474
-#: seahub/project/agent/action_executor.py:1207
-#: seahub/project/agent/action_executor.py:1293
+#: seahub/project/agent/action_executor.py:1235
+#: seahub/project/agent/action_executor.py:1321
 #, python-format
 msgid "Invalid Portal issue source_id: %(source_id)s"
 msgstr "ID de source de problème Portal invalide : %(source_id)s"
 
 #: seahub/project/agent/action_executor.py:479
-#: seahub/project/agent/action_executor.py:1298
+#: seahub/project/agent/action_executor.py:1326
 #, python-format
 msgid "Portal issue #%(issue_id)s not found."
 msgstr "Problème Portal #%(issue_id)s non trouvé."
@@ -855,452 +864,467 @@ msgstr "Problème Portal #%(issue_id)s non trouvé."
 msgid "Failed to create reply for Portal issue #%(issue_id)s: %(error)s"
 msgstr "Échec de la création de la réponse de problème Portal #%(issue_id)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:521
+#: seahub/project/agent/action_executor.py:522
 #, python-format
 msgid "Reply #%(comment_id)s added to Portal issue #%(issue_id)s."
 msgstr "Réponse #%(comment_id)s ajoutée au problème Portal #%(issue_id)s."
 
-#: seahub/project/agent/action_executor.py:530
+#: seahub/project/agent/action_executor.py:531
 msgid "Cannot create Discourse reply: empty content."
 msgstr "Impossible de créer une réponse de problème Discourse : contenu vide."
 
-#: seahub/project/agent/action_executor.py:534
-#: seahub/project/agent/action_executor.py:1213
-#: seahub/project/agent/action_executor.py:1352
-#: seahub/project/agent/action_executor.py:1475
-#: seahub/project/agent/action_executor.py:1549
-#: seahub/project/agent/action_executor.py:1681
-#: seahub/project/agent/action_executor.py:1783
-#: seahub/project/agent/action_executor.py:1841
-#: seahub/project/agent/action_executor.py:1899
+#: seahub/project/agent/action_executor.py:535
+#: seahub/project/agent/action_executor.py:1241
+#: seahub/project/agent/action_executor.py:1380
+#: seahub/project/agent/action_executor.py:1503
+#: seahub/project/agent/action_executor.py:1580
+#: seahub/project/agent/action_executor.py:1712
+#: seahub/project/agent/action_executor.py:1813
+#: seahub/project/agent/action_executor.py:1871
+#: seahub/project/agent/action_executor.py:1929
 #, python-format
 msgid "Invalid source_id format: %(source_id)s"
 msgstr "Format de source de problème Discourse invalide : %(source_id)s"
 
-#: seahub/project/agent/action_executor.py:545
+#: seahub/project/agent/action_executor.py:546
 #, python-format
 msgid "Discourse topic %(source_id)s has no topic_id."
 msgstr "Sujetème %(source_id)s n'a pas d'ID de sujet."
 
-#: seahub/project/agent/action_executor.py:552
+#: seahub/project/agent/action_executor.py:553
 msgid "Discourse connection config is invalid."
 msgstr "Configuration de connexion de problème Discourse invalide."
 
-#: seahub/project/agent/action_executor.py:559
+#: seahub/project/agent/action_executor.py:560
 msgid "Discourse connection config is missing required fields (url, api_key)."
 msgstr "Configuration de connexion de problème Discourse manque des champs requis (url, api_key)."
 
-#: seahub/project/agent/action_executor.py:568
+#: seahub/project/agent/action_executor.py:569
 #, python-format
 msgid "Failed to post reply to Discourse #%(topic_pk)s: %(error)s"
 msgstr "Échec de la publication de la réponse de problème Discourse #%(topic_pk)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:584
+#: seahub/project/agent/action_executor.py:585
 #, python-format
 msgid "Reply #%(post_number)s posted to Discourse topic #%(topic_pk)s."
 msgstr "Réponse #%(post_number)s publiée dans le sujetème #%(topic_pk)s."
 
-#: seahub/project/agent/action_executor.py:654
-#: seahub/project/agent/action_executor.py:772
-#: seahub/project/agent/action_executor.py:859
+#: seahub/project/agent/action_executor.py:655
+#: seahub/project/agent/action_executor.py:773
+#: seahub/project/agent/action_executor.py:860
 #, python-format
 msgid "Failed to get GitHub issue context for %(source_id)s."
 msgstr "Échec de la récupération du contexte de problème GitHub %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:659
+#: seahub/project/agent/action_executor.py:660
 #, python-format
 msgid "Reply content is empty for GitHub issue %(record_id)s."
 msgstr "Contenu de la réponse de problème GitHub %(record_id)s vide."
 
-#: seahub/project/agent/action_executor.py:676
+#: seahub/project/agent/action_executor.py:677
 #, python-format
 msgid "Failed to add comment to GitHub issue %(record_id)s: %(error)s"
 msgstr "Échec de l'ajout d'un commentaire au problème GitHub %(record_id)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:713
+#: seahub/project/agent/action_executor.py:714
 #, python-format
 msgid "Comment added to GitHub issue %(record_id)s (comment ID: %(comment_id)s)."
 msgstr "Commentaire #%(comment_id)s ajouté au problème GitHub %(record_id)s."
 
-#: seahub/project/agent/action_executor.py:785
+#: seahub/project/agent/action_executor.py:786
 #, python-format
 msgid "Cannot determine suggested labels for GitHub issue %(record_id)s."
 msgstr "Impossible de déterminer les étiquettes suggérées pour le problème GitHub %(record_id)s."
 
-#: seahub/project/agent/action_executor.py:796
+#: seahub/project/agent/action_executor.py:797
 msgid "No valid labels were found in this suggestion. Please refresh repository labels and try again."
 msgstr "Aucune étiquette valide n'a été trouvée dans cette suggestion. Veuillez actual à jour les étiquettes du dépôt et réessayer."
 
-#: seahub/project/agent/action_executor.py:815
+#: seahub/project/agent/action_executor.py:816
 #, python-format
 msgid "GitHub rejected labels %(final_labels)s (422). Some labels may not exist in the repository. Please sync labels and try again."
 msgstr "GitHub a rejeté les étiquettes %(final_labels)s (422). Quelques étiquettes peuvent ne pas pas exister dans le dépôt. Veuillez synchroniser les étiquettes et réessayer."
 
-#: seahub/project/agent/action_executor.py:823
-#: seahub/project/agent/action_executor.py:831
+#: seahub/project/agent/action_executor.py:824
+#: seahub/project/agent/action_executor.py:832
 #, python-format
 msgid "Failed to update labels for GitHub issue %(record_id)s: %(error)s"
 msgstr "Échec de la mise à jour des étiquettes pour le problème GitHub %(record_id)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:849
+#: seahub/project/agent/action_executor.py:850
 #, python-format
 msgid "Labels updated for GitHub issue #%(record_id)s: %(labels)s."
 msgstr "Mises à jour des étiquettes %(labels)s pour le problème GitHub #%(record_id)s."
 
-#: seahub/project/agent/action_executor.py:872
-#: seahub/project/agent/action_executor.py:883
+#: seahub/project/agent/action_executor.py:873
+#: seahub/project/agent/action_executor.py:884
 #, python-format
 msgid "Cannot determine suggested issue type for GitHub issue %(record_id)s."
 msgstr "Impossible de déterminer le type de problème suggéré pour le problème GitHub %(record_id)s."
 
-#: seahub/project/agent/action_executor.py:933
+#: seahub/project/agent/action_executor.py:934
 #, python-format
 msgid "GitHub rejected issue type \"%(github_issue_type)s\" (422). The type may not be defined in the organization. Please configure issue types in GitHub or choose an existing one."
 msgstr "GitHub a rejeté le type de problème \"%(github_issue_type)s\" (422). Le type peut ne pas pas être défini dans l'organisme. Veuillez configurer les types de problème dans GitHub ou choisir un type existant."
 
-#: seahub/project/agent/action_executor.py:941
-#: seahub/project/agent/action_executor.py:949
+#: seahub/project/agent/action_executor.py:942
+#: seahub/project/agent/action_executor.py:950
 #, python-format
 msgid "Failed to update issue_type for GitHub issue %(record_id)s: %(error)s"
 msgstr "Échec de la mise à jour du type de problème pour le problème GitHub %(record_id)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:967
+#: seahub/project/agent/action_executor.py:968
 #, python-format
 msgid "Issue type updated to \"%(new_type)s\" for GitHub issue #%(record_id)s."
 msgstr "Mise à jour du type de problème \"%(new_type)s\" pour le problème GitHub #%(record_id)s."
 
-#: seahub/project/agent/action_executor.py:1132
-#: seahub/project/agent/action_executor.py:1162
+#: seahub/project/agent/action_executor.py:1160
+#: seahub/project/agent/action_executor.py:1190
 #, python-format
 msgid "Failed to create ticket: %(error)s"
 msgstr "Échec de la création de ticket : %(error)s"
 
-#: seahub/project/agent/action_executor.py:1192
-#: seahub/project/agent/action_executor.py:1194
+#: seahub/project/agent/action_executor.py:1220
+#: seahub/project/agent/action_executor.py:1222
 msgid "related_ticket must be a positive integer."
 msgstr "Le ticket associé doit être un entier positif."
 
-#: seahub/project/agent/action_executor.py:1199
+#: seahub/project/agent/action_executor.py:1227
 #, python-format
 msgid "Ticket #%(related_ticket)s not found."
 msgstr "Ticket #%(related_ticket)s non trouvé."
 
-#: seahub/project/agent/action_executor.py:1229
+#: seahub/project/agent/action_executor.py:1257
 #, python-format
 msgid "Failed to link this record to ticket #%(related_ticket)s: %(error)s"
 msgstr "Échec de la liaison de ce enregistrement au ticket #%(related_ticket)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:1260
+#: seahub/project/agent/action_executor.py:1288
 #, python-format
 msgid "Linked record %(normalized_source_id)s to ticket #%(related_ticket)s but failed to update linked_connection_records: %(error)s"
 msgstr "Lien de %(normalized_source_id)s au ticket #%(related_ticket)s mais échec de la mise à jour des connexions liées : %(error)s"
 
-#: seahub/project/agent/action_executor.py:1275
+#: seahub/project/agent/action_executor.py:1303
 #, python-format
 msgid "Record linked to ticket #%(related_ticket)s."
 msgstr "Lien de au ticket #%(related_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1301
+#: seahub/project/agent/action_executor.py:1329
 #, python-format
 msgid "Portal issue #%(issue_id)s is already linked to ticket #%(linked_ticket)s."
 msgstr "Problème Portal #%(issue_id)s est déjà lié au ticket #%(linked_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1340
+#: seahub/project/agent/action_executor.py:1368
 #, python-format
 msgid "Ticket #%(ticket_pk)s created from Portal issue #%(issue_id)s."
 msgstr "Ticket #%(ticket_pk)s créé à partir du problème Portal #%(issue_id)s."
 
-#: seahub/project/agent/action_executor.py:1361
+#: seahub/project/agent/action_executor.py:1389
 #, python-format
 msgid "GitHub issue %(source_id)s not found in SeaDB."
 msgstr "Problème GitHub %(source_id)s non trouvé dans SeaDB."
 
-#: seahub/project/agent/action_executor.py:1368
+#: seahub/project/agent/action_executor.py:1396
 #, python-format
 msgid "GitHub issue #%(record_id)s is already linked to ticket #%(linked_ticket)s."
 msgstr "Problème GitHub #%(record_id)s est déjà lié au ticket #%(linked_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1404
+#: seahub/project/agent/action_executor.py:1432
 #, python-format
 msgid "Ticket #%(ticket_pk)s created from GitHub issue #%(record_id)s."
 msgstr "Ticket #%(ticket_pk)s créé à partir du problème GitHub #%(record_id)s."
 
-#: seahub/project/agent/action_executor.py:1424
+#: seahub/project/agent/action_executor.py:1452
 #, python-format
 msgid "Email connection %(connection_id)s not found."
 msgstr "Connexion email %(connection_id)s non trouvé."
 
-#: seahub/project/agent/action_executor.py:1431
+#: seahub/project/agent/action_executor.py:1459
 #, python-format
 msgid "Email thread #%(thread_id)s not found in SeaDB."
 msgstr "Fils email #%(thread_id)s non trouvé dans SeaDB."
 
-#: seahub/project/agent/action_executor.py:1435
+#: seahub/project/agent/action_executor.py:1463
 #, python-format
 msgid "No emails found for thread #%(thread_id)s."
 msgstr "Aucun email trouvé pour le fils email #%(thread_id)s."
 
-#: seahub/project/agent/action_executor.py:1442
+#: seahub/project/agent/action_executor.py:1470
 #, python-format
 msgid "Discourse connection %(connection_id)s not found."
 msgstr "Connexion Discourse %(connection_id)s non trouvé."
 
-#: seahub/project/agent/action_executor.py:1449
+#: seahub/project/agent/action_executor.py:1477
 #, python-format
 msgid "Discourse topic #%(topic_pk)s not found in SeaDB."
 msgstr "Sujet Discourse #%(topic_pk)s non trouvé dans SeaDB."
 
-#: seahub/project/agent/action_executor.py:1459
+#: seahub/project/agent/action_executor.py:1487
 #, python-format
 msgid "Discord connection %(connection_id)s not found."
 msgstr "Connexion Discord %(connection_id)s non trouvé."
 
-#: seahub/project/agent/action_executor.py:1464
+#: seahub/project/agent/action_executor.py:1492
 #, python-format
 msgid "Discord thread #%(thread_pk)s not found in SeaDB."
 msgstr "Fils Discord #%(thread_pk)s non trouvé dans SeaDB."
 
-#: seahub/project/agent/action_executor.py:1471
+#: seahub/project/agent/action_executor.py:1499
 msgid "Cannot create Discord reply: empty content."
 msgstr "Impossible de créer une réponse Discord : contenu vide."
 
-#: seahub/project/agent/action_executor.py:1486
+#: seahub/project/agent/action_executor.py:1514
 #, python-format
 msgid "Discord thread %(source_id)s has no thread_id."
 msgstr "Fils Discord %(source_id)s n'a pas d'ID de fil."
 
-#: seahub/project/agent/action_executor.py:1495
+#: seahub/project/agent/action_executor.py:1523
 #, python-format
 msgid "Failed to post reply to Discord thread #%(record_id)s: %(error)s"
 msgstr "Échec de la publication de la réponse Discord dans le fil #%(record_id)s : %(error)s"
 
-#: seahub/project/agent/action_executor.py:1503
+#: seahub/project/agent/action_executor.py:1531
 msgid "Failed to save Discord reply: response has no message id."
 msgstr "Échec de la sauvegarde de la réponse Discord : la réponse n'a pas d'ID de message."
 
-#: seahub/project/agent/action_executor.py:1527
+#: seahub/project/agent/action_executor.py:1555
 #, python-format
 msgid "Discord reply was posted, but failed to save local record for thread #%(record_id)s."
 msgstr "La réponse Discord a été publiée, mais échec de la sauvegarde de l'enregistrement local pour le fil #%(record_id)s."
 
-#: seahub/project/agent/action_executor.py:1533
+#: seahub/project/agent/action_executor.py:1561
 #, python-format
 msgid "Reply posted to Discord thread #%(record_id)s."
 msgstr "La réponse Discord a été publiée dans le fil #%(record_id)s."
 
-#: seahub/project/agent/action_executor.py:1545
+#: seahub/project/agent/action_executor.py:1576
 msgid "Cannot send reply email: empty content."
 msgstr "Impossible d'envoyer une réponse email : contenu vide."
 
-#: seahub/project/agent/action_executor.py:1561
-#: seahub/project/agent/action_executor.py:1597
-#: seahub/project/agent/action_executor.py:1633
-#: seahub/project/agent/action_executor.py:1702
-#: seahub/project/agent/action_executor.py:1738
+#: seahub/project/agent/action_executor.py:1592
+#: seahub/project/agent/action_executor.py:1629
+#: seahub/project/agent/action_executor.py:1664
+#: seahub/project/agent/action_executor.py:1733
+#: seahub/project/agent/action_executor.py:1768
 msgid "Email connection config is invalid."
 msgstr "La configuration de la connexion email est invalide."
 
-#: seahub/project/agent/action_executor.py:1566
+#: seahub/project/agent/action_executor.py:1597
 #, python-format
 msgid "No inbound email found for thread %(source_id)s."
 msgstr "Aucun email entrant trouvé pour le fils email %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:1578
+#: seahub/project/agent/action_executor.py:1610
 #, python-format
 msgid "Failed to resolve recipient for thread %(source_id)s."
 msgstr "Échec de la résolution du destinataire pour le fils email %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:1584
+#: seahub/project/agent/action_executor.py:1616
 #, python-format
 msgid "Cannot determine subject for thread %(source_id)s."
 msgstr "Impossible de déterminer le sujet pour le fils email %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:1592
+#: seahub/project/agent/action_executor.py:1624
 #, python-format
 msgid "Cannot determine reply target for thread %(source_id)s."
 msgstr "Impossible de déterminer la cible de la réponse pour le fils email %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:1619
-#: seahub/project/agent/action_executor.py:1709
+#: seahub/project/agent/action_executor.py:1651
+#: seahub/project/agent/action_executor.py:1740
 msgid "Email OAuth authorization is required."
 msgstr "L'autorisation OAuth email est requise."
 
-#: seahub/project/agent/action_executor.py:1636
+#: seahub/project/agent/action_executor.py:1667
 msgid "Failed to send email."
 msgstr "Échec de l'envoi de l'email."
 
-#: seahub/project/agent/action_executor.py:1669
+#: seahub/project/agent/action_executor.py:1700
 msgid "Failed to save reply email."
 msgstr "Échec de la sauvegarde de la réponse email."
 
-#: seahub/project/agent/action_executor.py:1672
+#: seahub/project/agent/action_executor.py:1703
 #, python-format
 msgid "Reply email sent for thread #%(thread_id)s (email record ID: %(reply_pk)s)."
 msgstr "La réponse email a été envoyée pour le fils email #%(thread_id)s (ID de l'enregistrement email : %(reply_pk)s)."
 
-#: seahub/project/agent/action_executor.py:1692
-#: seahub/project/agent/action_executor.py:1794
+#: seahub/project/agent/action_executor.py:1723
+#: seahub/project/agent/action_executor.py:1824
 #, python-format
 msgid "Email thread #%(thread_id)s is already linked to ticket #%(linked_ticket)s."
 msgstr "Fils email #%(thread_id)s est déjà lié à la ticket #%(linked_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1731
+#: seahub/project/agent/action_executor.py:1761
 #, python-format
 msgid "No inbound message id found for thread %(source_id)s."
 msgstr "Aucun ID entrant trouvé pour le fils email %(source_id)s."
 
-#: seahub/project/agent/action_executor.py:1744
+#: seahub/project/agent/action_executor.py:1774
 msgid "Failed to move the email to the spam folder."
 msgstr "Échec de la migration de l'email vers la boîte de spambes."
 
-#: seahub/project/agent/action_executor.py:1753
+#: seahub/project/agent/action_executor.py:1783
 msgid "Failed to move the email to the spam folder: no matching remote message was moved."
 msgstr "Échec de la migration de l'email vers la boîte de spambes : aucun message correspondant n'a été trouvé."
 
-#: seahub/project/agent/action_executor.py:1774
+#: seahub/project/agent/action_executor.py:1804
 msgid "Email moved to spam but failed to update local records."
 msgstr "Email déplacé vers la boîte de spambes, mais échec de la mise à jour des enregistrements locaux."
 
-#: seahub/project/agent/action_executor.py:1777
+#: seahub/project/agent/action_executor.py:1807
 #, python-format
 msgid "Email thread #%(thread_id)s moved to the spam folder."
 msgstr "Fils email #%(thread_id)s a été déplacé vers la boîte de spambes."
 
-#: seahub/project/agent/action_executor.py:1831
+#: seahub/project/agent/action_executor.py:1861
 #, python-format
 msgid "Ticket #%(ticket_pk)s created from email thread #%(thread_id)s."
 msgstr "Ticket #%(ticket_pk)s a été créé à partir du fils email #%(thread_id)s."
 
-#: seahub/project/agent/action_executor.py:1852
+#: seahub/project/agent/action_executor.py:1882
 #, python-format
 msgid "Discourse topic #%(topic_pk)s is already linked to ticket #%(linked_ticket)s."
 msgstr "Sujet Discourse #%(topic_pk)s est déjà lié à la ticket #%(linked_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1889
+#: seahub/project/agent/action_executor.py:1919
 #, python-format
 msgid "Ticket #%(ticket_pk)s created from discourse topic #%(topic_pk)s."
 msgstr "Ticket #%(ticket_pk)s a été créé à partir du sujet Discourse #%(topic_pk)s."
 
-#: seahub/project/agent/action_executor.py:1910
+#: seahub/project/agent/action_executor.py:1940
 #, python-format
 msgid "Discord thread #%(thread_pk)s is already linked to ticket #%(linked_ticket)s."
 msgstr "Fil Discord #%(thread_pk)s est déjà lié à la ticket #%(linked_ticket)s."
 
-#: seahub/project/agent/action_executor.py:1947
+#: seahub/project/agent/action_executor.py:1977
 #, python-format
 msgid "Ticket #%(ticket_pk)s created from discord thread #%(thread_pk)s."
 msgstr "Ticket #%(ticket_pk)s a été créé à partir du fils Discord #%(thread_pk)s."
 
-#: seahub/project/agent/action_executor.py:1958
-#: seahub/project/agent/action_executor.py:1995
+#: seahub/project/agent/action_executor.py:1988
+#: seahub/project/agent/action_executor.py:2025
 #, python-format
 msgid "Ticket #%(ticket_id)s not found"
 msgstr "Ticket #%(ticket_id)s non trouvé"
 
-#: seahub/project/agent/action_executor.py:1963
+#: seahub/project/agent/action_executor.py:1993
 #, python-format
 msgid "Ticket #%(ticket_id)s has no assignees"
 msgstr "Ticket #%(ticket_id)s n'a pas d'affecté"
 
-#: seahub/project/agent/action_executor.py:1982
+#: seahub/project/agent/action_executor.py:2012
 #, python-format
 msgid "Notification sent to %(count)s assignee(s)."
 msgstr "Notification envoyée à %(count)s affecté(s)."
 
-#: seahub/project/agent/action_executor.py:1999
+#: seahub/project/agent/action_executor.py:2029
 #, python-format
 msgid "Ticket #%(ticket_id)s is already closed"
 msgstr "Ticket #%(ticket_id)s est déjà fermé"
 
-#: seahub/project/agent/action_executor.py:2013
+#: seahub/project/agent/action_executor.py:2043
 #, python-format
 msgid "Failed to close linked GitHub issues: %(error)s"
 msgstr "Échec de la fermeture des issues GitHub liés : %(error)s"
 
-#: seahub/project/agent/action_executor.py:2041
+#: seahub/project/agent/action_executor.py:2071
 #, python-format
 msgid "Ticket #%(ticket_id)s closed."
 msgstr "Ticket #%(ticket_id)s a été fermé."
 
-#: seahub/project/views.py:110 seahub/project/views.py:114
-#: seahub/project/views.py:142 seahub/project/views.py:146
-#: seahub/project/views.py:326 seahub/project/views.py:330
-#: seahub/project/views.py:370 seahub/project/views.py:374
-#: seahub/project/views.py:426 seahub/project/views.py:430
-#: seahub/project/views.py:481 seahub/project/views.py:485
-#: seahub/project/views.py:546 seahub/project/views.py:550
-#: seahub/project/views.py:607 seahub/project/views.py:611
-#: seahub/project/views.py:679 seahub/project/views.py:683
-#: seahub/project/views.py:723 seahub/project/views.py:727
-#: seahub/project/views.py:785 seahub/project/views.py:789
+#: seahub/project/views.py:122 seahub/project/views.py:126
+#: seahub/project/views.py:399 seahub/project/views.py:403
+#: seahub/project/views.py:443 seahub/project/views.py:447
+#: seahub/project/views.py:499 seahub/project/views.py:503
+#: seahub/project/views.py:554 seahub/project/views.py:558
+#: seahub/project/views.py:621 seahub/project/views.py:625
+#: seahub/project/views.py:682 seahub/project/views.py:686
+#: seahub/project/views.py:757 seahub/project/views.py:761
+#: seahub/project/views.py:801 seahub/project/views.py:805
+#: seahub/project/views.py:863 seahub/project/views.py:867
 msgid "Please install through the address provided by sea-ticket."
 msgstr "Veuillez installer via l'adresse fournie par sea-ticket."
 
-#: seahub/project/views.py:218 seahub/project/views.py:222
-#: seahub/project/views.py:826 seahub/project/views.py:830
+#: seahub/project/views.py:166 seahub/project/views.py:197
+msgid "Invalid or expired GitHub authorization request."
+msgstr "La demande d'autorisation GitHub est invalide ou a expiré."
+
+#: seahub/project/views.py:170
+msgid "Invalid GitHub installation."
+msgstr "L'installation GitHub est invalide."
+
+#: seahub/project/views.py:176
+msgid "GitHub OAuth is not configured."
+msgstr "OAuth GitHub n'est pas configuré."
+
+#: seahub/project/views.py:200 seahub/project/views.py:232
+msgid "GitHub authorization failed."
+msgstr "L'autorisation GitHub a échoué."
+
+#: seahub/project/views.py:293 seahub/project/views.py:297
+#: seahub/project/views.py:904 seahub/project/views.py:908
 msgid "Request not found"
 msgstr "Requête non trouvée"
 
-#: seahub/project/views.py:252
+#: seahub/project/views.py:324
 msgid "The email provider rejected the authorization."
 msgstr "Le fournisseur d'e-mail a refusé l'autorisation."
 
-#: seahub/project/views.py:338 seahub/project/views.py:382
+#: seahub/project/views.py:411 seahub/project/views.py:455
 msgid "Linear OAuth settings are invalid."
 msgstr "Les paramètres OAuth linéaires sont invalides."
 
-#: seahub/project/views.py:367
+#: seahub/project/views.py:440
 msgid "Invalid Linear OAuth state."
 msgstr "État OAuth linéaire invalide."
 
-#: seahub/project/views.py:396 seahub/project/views.py:400
-#: seahub/project/views.py:408
+#: seahub/project/views.py:469 seahub/project/views.py:473
+#: seahub/project/views.py:481
 msgid "Failed to authorize Linear."
 msgstr "Échec de l'autorisation de Linear."
 
-#: seahub/project/views.py:441 seahub/project/views.py:496
+#: seahub/project/views.py:514 seahub/project/views.py:569
 msgid "Confluence OAuth settings are invalid."
 msgstr "Les paramètres OAuth Confluence sont invalides."
 
-#: seahub/project/views.py:478
+#: seahub/project/views.py:551
 msgid "Invalid Confluence OAuth state."
 msgstr "État OAuth Confluence invalide."
 
-#: seahub/project/views.py:510 seahub/project/views.py:514
-#: seahub/project/views.py:521
+#: seahub/project/views.py:583 seahub/project/views.py:587
+#: seahub/project/views.py:594
 msgid "Failed to authorize Confluence."
 msgstr "Échec de l'autorisation de Confluence."
 
-#: seahub/project/views.py:558 seahub/project/views.py:619
+#: seahub/project/views.py:633 seahub/project/views.py:694
 msgid "Discord OAuth settings are invalid."
 msgstr "Les paramètres OAuth de Discord sont invalides."
 
-#: seahub/project/views.py:601
+#: seahub/project/views.py:676
 msgid "Invalid Discord OAuth state."
 msgstr "État OAuth de Discord invalide."
 
-#: seahub/project/views.py:604
+#: seahub/project/views.py:679
 msgid "Discord server information was not returned."
 msgstr "Les informations du serveur Discord n'ont pas été renvoyées."
 
-#: seahub/project/views.py:634 seahub/project/views.py:638
+#: seahub/project/views.py:709 seahub/project/views.py:713
 msgid "Failed to authorize Discord."
 msgstr "Échec de l'autorisation Discord."
 
-#: seahub/project/views.py:691 seahub/project/views.py:735
+#: seahub/project/views.py:769 seahub/project/views.py:813
 msgid "Jira OAuth settings are invalid."
 msgstr "Les paramètres OAuth de Jira sont invalides."
 
-#: seahub/project/views.py:720
+#: seahub/project/views.py:798
 msgid "Invalid Jira OAuth state."
 msgstr "État OAuth de Jira invalide."
 
-#: seahub/project/views.py:749 seahub/project/views.py:753
-#: seahub/project/views.py:760
+#: seahub/project/views.py:827 seahub/project/views.py:831
+#: seahub/project/views.py:838
 msgid "Failed to authorize Jira."
 msgstr "Échec de l'autorisation Jira."
 
-#: seahub/project/views.py:800
+#: seahub/project/views.py:878
 msgid "Notion OAuth settings are invalid."
 msgstr "Les paramètres OAuth de Notion sont invalides."
 
@@ -1437,7 +1461,7 @@ msgstr "S'inscrire"
 #: seahub/templates/registration/activation_email.html:19
 #: seahub/templates/registration/login.html:119
 #: seahub/templates/registration/registration_form.html:15
-#: seahub/templates/registration/registration_form.html:47
+#: seahub/templates/registration/registration_form.html:52
 msgid "Sign up"
 msgstr "S'inscrire"
 
@@ -1468,6 +1492,12 @@ msgstr "Confirmez le mot de passe"
 #: seahub/templates/registration/registration_form.html:45
 msgid "Subscribe to our newsletter"
 msgstr "S'abonner à notre newsletter"
+
+#: seahub/templates/organizations/org_register.html:51
+#: seahub/templates/registration/registration_form.html:49
+#, python-format
+msgid "By submitting, you agree to our <a href=\"%(privacy_url)s\">Privacy Policy</a> and <a href=\"%(terms_url)s\">Terms of Service</a>."
+msgstr "En soumettant, vous acceptez notre <a href=\"%(privacy_url)s\">Politique de confidentialité</a> et nos <a href=\"%(terms_url)s\">Conditions d'utilisation</a>."
 
 #: seahub/templates/organizations/user_activation_email.html:12
 #: seahub/templates/sysadmin/user_activation_email.html:12
@@ -1512,18 +1542,13 @@ msgstr "Le code est valide pendant 10 minutes."
 msgid "%(inviter_name)s invited you to the support portal. Please click the link below to start:"
 msgstr "%(inviter_name)s vous a invité sur le portail d'assistance. Veuillez cliquer sur le lien ci-dessous pour commencer :"
 
-#: seahub/portal/portal_utils.py:196
-#: seahub/templates/portal/issue_reply_email.html:6
-msgid "Your issue has a new reply"
-msgstr "Votre demande a reçu une nouvelle réponse"
-
 #: seahub/templates/portal/issue_reply_email.html:8
 msgid "Sign in to the portal and open My Issues to read the reply."
-msgstr "Connectez-vous au portail et ouvrez « Mes demandes » pour lire la réponse."
+msgstr "Connectez-vous au portail et ouvrez Mes tickets pour lire la réponse."
 
 #: seahub/templates/portal/issue_reply_email.html:12
 msgid "View issue"
-msgstr "Voir la demande"
+msgstr "Voir le ticket"
 
 #: seahub/templates/portal_login.html:4
 msgid "Portal Login"
@@ -1546,38 +1571,45 @@ msgstr "Nous enverrons un code de connexion à l'e-mail avec lequel vous avez é
 msgid "Login code"
 msgstr "Code de connexion"
 
-#: seahub/templates/portal_login.html:23
+#: seahub/templates/portal_login.html:26
+#: seahub/templates/registration/login.html:98
+#: seahub/templates/registration/multi_saml_sso.html:38
+#, python-format
+msgid "Remember me for %(remember_days)s days "
+msgstr "Se souvenir de moi pendant %(remember_days)s jours "
+
+#: seahub/templates/portal_login.html:29
 msgid "Continue"
 msgstr "Continuer"
 
-#: seahub/templates/portal_login.html:24
+#: seahub/templates/portal_login.html:30
 msgid "Login"
 msgstr "Connexion"
 
-#: seahub/templates/portal_login.html:57
+#: seahub/templates/portal_login.html:64
 #, python-format
 msgid "Resend in %(sec)ss"
 msgstr "Renvoyer dans %(sec)ss"
 
-#: seahub/templates/portal_login.html:104
-#: seahub/templates/portal_login.html:152
+#: seahub/templates/portal_login.html:116
+#: seahub/templates/portal_login.html:164
 msgid "Email is required"
 msgstr "L'e-mail est requis"
 
-#: seahub/templates/portal_login.html:114
-#: seahub/templates/portal_login.html:163
+#: seahub/templates/portal_login.html:126
+#: seahub/templates/portal_login.html:175
 msgid "Send failed"
 msgstr "Échec de l'envoi"
 
-#: seahub/templates/portal_login.html:140
+#: seahub/templates/portal_login.html:152
 msgid "Resend login code"
 msgstr "Renvoyer le code de connexion"
 
-#: seahub/templates/portal_login.html:171
+#: seahub/templates/portal_login.html:183
 msgid "Email and code are required"
 msgstr "L'e-mail et le code sont requis"
 
-#: seahub/templates/portal_login.html:181
+#: seahub/templates/portal_login.html:193
 msgid "Verify failed"
 msgstr "La vérification a échoué"
 
@@ -1665,12 +1697,6 @@ msgstr "Rafraîchir"
 msgid "Incorrect account or password"
 msgstr "Compte ou mot de passe incorrect"
 
-#: seahub/templates/registration/login.html:98
-#: seahub/templates/registration/multi_saml_sso.html:38
-#, python-format
-msgid "Remember me for %(remember_days)s days "
-msgstr "Se souvenir de moi pendant %(remember_days)s jours "
-
 #: seahub/templates/registration/login.html:101
 msgid "Forgot password?"
 msgstr "Mot de passe oublié ?"
@@ -1687,7 +1713,7 @@ msgstr "Échec du rafraîchissement du CAPTCHA, veuillez réessayer plus tard."
 #: seahub/templates/registration/login.html:224
 #: seahub/templates/registration/login.html:226
 #: seahub/templates/registration/multi_saml_sso.html:80
-#: seahub/templates/registration/registration_form.html:123
+#: seahub/templates/registration/registration_form.html:128
 msgid "Email cannot be blank"
 msgstr "L'e-mail ne peut pas être vide"
 
@@ -1822,7 +1848,7 @@ msgstr "Téléphone"
 msgid "Note"
 msgstr "Note"
 
-#: seahub/templates/registration/registration_form.html:99
+#: seahub/templates/registration/registration_form.html:104
 #, python-format
 msgid "Passwords must have at least %(min_len)s characters and contain %(level)s of the following: uppercase letters, lowercase letters, numbers, and symbols."
 msgstr "Les mots de passe doivent comporter au moins %(min_len)s caractères et contenir %(level)s des éléments suivants : lettres majuscules, lettres minuscules, chiffres et symboles."
@@ -2008,11 +2034,10 @@ msgstr "Vous êtes sur le point de désactiver l'authentification à deux facteu
 msgid "Disable"
 msgstr "Désactiver"
 
-#: seahub/utils/__init__.py:63
+#: seahub/utils/__init__.py:62
 msgid "Permission error"
 msgstr "Erreur de permission"
 
 #: seahub/utils/http.py:82
 msgid "Too many requests"
 msgstr "Trop de requêtes"
-
