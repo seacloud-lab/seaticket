@@ -1149,6 +1149,8 @@ class InteractionMasks extends React.Component {
           </EditorPortal>
         )}
         {isValidElement(contextMenu) && cloneElement(contextMenu, {
+          selectedColumn: isSelectedSingleCell && selectedPosition ? getSelectedColumn({ selectedPosition, columns }) : null,
+          updateRow: this.props.modifyRow,
           selectedPosition: isSelectedSingleCell ? selectedPosition : null,
           selectedRange: !isSelectedSingleCell ? selectedRange : null,
           rowMetrics,

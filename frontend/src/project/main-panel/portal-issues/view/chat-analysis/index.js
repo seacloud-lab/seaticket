@@ -1,8 +1,11 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { toaster } from '@/components';
 import { gettext, PERMISSION_TYPES } from '@/constants';
 import { chatAPI } from '@/portal/api/chat-api';
+import { knowledgeBaseAPI } from '@/project/api';
 import { useData } from '@/project/hooks';
 import SidePanelChat from '@/project/main-panel/ask/side-panel-chat';
+import { generatorKnowledgeBaseURL } from '@/project/main-panel/knowledge-base/utils';
 import SeaMetadata, { CellType, VIEW_TOOL, EVENT_BUS_TYPE, useMetadataController } from '@/sea-metadata';
 import { VIEW_TYPE, STATISTIC_TYPE } from '@/sea-metadata/constants';
 import { Utils } from '@/utils/utils';
@@ -79,6 +82,72 @@ const ChatAnalysis = ({
 }) => {
   const controller = useMetadataController();
   const { getMetadata, modifyLocalRow } = useData();
+
+  const pendingGapIds = useRef(new Set());
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const createKnowledgeRecord = useCallback(async (row) => {
+    if (pendingGapIds.current.has(row._id)) return;
+    const title = row.normalized_question?.trim() || row.question?.trim();
+    if (!title) {
+      toaster.danger(gettext('Title is required'));
+      return;
+    }
+    const suggestion = row.gap_suggestion?.trim();
+    const content = suggestion
+      ? `**${gettext('Knowledge to add')}**\n\n${suggestion}`
+      : `${gettext('Please add an answer to the following question.')}\n\n${title}`;
+
+    pendingGapIds.current.add(row._id);
+    try {
+      const { data } = await knowledgeBaseAPI.createRecord(projectUuid, { title, content });
+      const recordUrl = generatorKnowledgeBaseURL({ kb: { _id: data.row._pk }, workspaceID, projectName });
+      if (isMountedRef.current) {
+        window.location.assign(recordUrl);
+      } else {
+        toaster.success(
+          <>
+            {gettext('Knowledge base record created')}
+            <a href={recordUrl} className="ml-2">{gettext('View')}</a>
+          </>
+        );
+      }
+    } catch (error) {
+      toaster.danger(Utils.getErrorMsg(error));
+    } finally {
+      pendingGapIds.current.delete(row._id);
+    }
+  }, [projectUuid, workspaceID, projectName]);
+
+  const createContextMenuOptions = useCallback(({ selectedColumn, selectedPosition, rowGetterByIndex, isGroupView, updateRow }) => {
+    if (selectedColumn?.key !== 'normalized_question') return [];
+    const { rowIdx, groupRowIndex } = selectedPosition;
+    const row = rowGetterByIndex({ isGroupView, groupRowIndex, rowIndex: rowIdx });
+    if (row?._panel !== 'knowledge_gap') return [];
+
+    const markAs = (status) => {
+      if (row.gap_status === status) return;
+      updateRow({
+        rowId: row._id,
+        rowUpdate: { gap_status: status },
+        oldRowData: { gap_status: row.gap_status },
+      });
+    };
+    return [
+      { key: 'create_kb_record', label: gettext('Create a knowledge base record'), callback: () => createKnowledgeRecord(row) },
+      'Divider',
+      { key: 'dismissed', label: gettext('Mark as dismissed'), callback: () => markAs('dismissed') },
+      { key: 'resolved', label: gettext('Mark as resolved'), callback: () => markAs('resolved') },
+      { key: 'open', label: gettext('Mark as open'), callback: () => markAs('open') },
+    ];
+  }, [createKnowledgeRecord]);
 
   const viewsData = useMemo(() => ({
     navigation: [
@@ -205,8 +274,7 @@ const ChatAnalysis = ({
         name: gettext('Status'),
         key: 'gap_status',
         type: CellType.SINGLE_SELECT,
-        editable: true,
-        is_required: true,
+        editable: false,
         width: 140,
         data: {
           options: KNOWLEDGE_GAP_STATUS_OPTIONS,
@@ -414,6 +482,7 @@ const ChatAnalysis = ({
       localStorageNamePrefix={`seaqa-${projectUuid}-issues-analysis`}
       permission={PERMISSION_TYPES.READ_WRITE}
       viewTools={viewTools}
+      createContextMenuOptions={createContextMenuOptions}
       settings={settings}
     >
       <AnalysisSidePanel

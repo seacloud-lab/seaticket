@@ -93,7 +93,7 @@ export const generatorRowsMoreTool = ({
 
   if (rows.length === 1 && createKnowledgeBaseRecord) {
     children.push({
-      label: gettext('Create knowledge base record'),
+      label: gettext('Create a knowledge base record'),
       key: 'create_kb_record',
       callback: () => createKnowledgeBaseRecord(rows[0]),
     });
@@ -315,7 +315,7 @@ export const generatorTicketsContextMenuOptions = ({
       );
       if (rows.length === 1 && createKnowledgeBaseRecord) {
         list.push({
-          label: gettext('Create knowledge base record'),
+          label: gettext('Create a knowledge base record'),
           key: 'create_kb_record',
           callback: () => createKnowledgeBaseRecord(rows[0]),
         });
@@ -401,7 +401,7 @@ export const generatorTicketsContextMenuOptions = ({
 
   if (createKnowledgeBaseRecord) {
     list.push({
-      label: gettext('Create knowledge base record'),
+      label: gettext('Create a knowledge base record'),
       key: 'create_kb_record',
       callback: () => createKnowledgeBaseRecord(row),
     });

@@ -75,7 +75,7 @@ const CreateKBRecordDialog = ({ projectUuid, ticket, onClose }) => {
 
   return (
     <Modal isOpen={true} toggle={onClose}>
-      <ModalHeader toggle={onClose}>{gettext('Create knowledge base record')}</ModalHeader>
+      <ModalHeader toggle={onClose}>{gettext('Create a knowledge base record')}</ModalHeader>
       <ModalBody>
         {isLoading && <CenteredLoading />}
         {!isLoading && errorMessage && (<CenteredError>{errorMessage}</CenteredError>)}
