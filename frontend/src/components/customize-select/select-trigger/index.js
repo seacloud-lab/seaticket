@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import classnames from 'classnames';
 import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import Icon from '../../icon';
@@ -17,10 +17,13 @@ const SelectTrigger = ({
   onClick,
   children,
 }) => {
-  const props = disabled ? {} : {
-    tabIndex: 0,
-    onKeyDown: handleButtonKeyDown,
-  };
+
+  const onKeyDown = useCallback((event) => {
+    if (focus && event.key === 'Enter') return;
+    handleButtonKeyDown(event);
+  }, [focus]);
+
+  const props = disabled ? {} : { tabIndex: 0, onKeyDown };
 
   return (
     <div
