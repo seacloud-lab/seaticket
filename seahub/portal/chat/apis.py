@@ -8,7 +8,9 @@ from datetime import timezone as datetime_timezone
 from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
 from django.http import StreamingHttpResponse
+from django.db import transaction
 from django.db.models import Count, Sum, CharField, F, Func, Value, OuterRef, Subquery
+from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.authentication import SessionAuthentication
 from seahub.portal.permissions import PortalChatPermission, PortalAdminPermission
@@ -905,6 +907,39 @@ class PortalAdminKnowledgeGapsView(APIView):
         except Exception as e:
             logger.error(e)
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
+
+    @portal_endpoint
+    def put(self, request, project_uuid):
+        statuses = request.data.get('statuses') if isinstance(request.data, dict) else None
+        if not isinstance(statuses, dict) or not statuses:
+            return api_error(status.HTTP_400_BAD_REQUEST, 'statuses invalid.')
+
+        for gap_id, gap_status in statuses.items():
+            if not (gap_id.isascii() and gap_id.isdecimal() and len(gap_id) <= 19
+                    and gap_id[0] != '0' and int(gap_id) <= 2**63 - 1):
+                return api_error(status.HTTP_400_BAD_REQUEST, 'gap_id invalid.')
+            if gap_status not in KNOWLEDGE_GAP_STATUSES:
+                return api_error(status.HTTP_400_BAD_REQUEST, 'gap_status invalid.')
+
+        session_uuids = PortalChatSessions.objects.filter(project_uuid=project_uuid).values('session_uuid')
+        with transaction.atomic():
+            gaps = list(PortalChatAnalysis.objects.select_for_update().filter(
+                pk__in=statuses.keys(), evaluation='knowledge_gap', session_uuid__in=session_uuids,
+            ).only('pk', 'gap_status').order_by('pk'))
+            if len(gaps) != len(statuses):
+                return api_error(status.HTTP_404_NOT_FOUND, 'Knowledge gap not found.')
+
+            updated_at = timezone.now()
+            changed = []
+            for gap in gaps:
+                gap_status = statuses[str(gap.pk)]
+                if gap.gap_status != gap_status:
+                    gap.gap_status = gap_status
+                    gap.updated_at = updated_at
+                    changed.append(gap)
+            PortalChatAnalysis.objects.bulk_update(changed, ['gap_status', 'updated_at'])
+
+        return Response({'success': True})
 
 
 class PortalAdminKnowledgeGapView(APIView):

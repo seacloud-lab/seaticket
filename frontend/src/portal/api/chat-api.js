@@ -210,6 +210,11 @@ class ChatAPI {
     return this.req.get(url, { params });
   }
 
+  updateAdminKnowledgeGapStatuses(projectUuid, statuses) {
+    const url = this.server + '/api/v1/portal/' + projectUuid + '/admin/knowledge-gaps/';
+    return this.req.put(url, { statuses });
+  }
+
   updateAdminKnowledgeGapStatus(projectUuid, gapId, gapStatus) {
     const url = this.server + '/api/v1/portal/' + projectUuid + '/admin/knowledge-gaps/' + gapId + '/';
     return this.req.put(url, { gap_status: gapStatus });
