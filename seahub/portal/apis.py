@@ -59,7 +59,8 @@ from seahub.portal.utils import PORTAL_EXTERNAL_LOGIN_CODE_TTL, PORTAL_EXTERNAL_
     is_user_in_the_same_team, is_portal_external_login_locked, normalize_external_login_email, portal_path, get_portal_external_login_code_key, \
     get_portal_settings, build_absolute_portal_url, can_preview_portal, get_portal_preview_username
 from seahub.portal.custom_domain import normalize_portal_custom_domain, query_dns_txt_values, validate_portal_subdomain_prefix_available, \
-    CUSTOM_DOMAIN_TXT_RECORD_PREFIX, CUSTOM_DOMAIN_VERIFICATION_VALUE_PREFIX
+    CUSTOM_DOMAIN_TXT_RECORD_PREFIX, CUSTOM_DOMAIN_VERIFICATION_VALUE_PREFIX, is_request_using_portal_domain
+from seahub.portal.login_handoff import create_portal_login_state, get_portal_login_next_path, set_portal_login_nonce_cookie
 from seahub.utils.verify import get_random_code
 from seahub.utils.auth import gen_user_virtual_id
 from seahub.utils.mail import send_html_email_with_dj_template
@@ -3291,7 +3292,20 @@ class PortalExternalLoginSendCodeView(APIView):
             return api_error(status.HTTP_403_FORBIDDEN, 'Portal is not enabled.')
 
         if is_user_in_the_same_team(project, email):
-            next_url = portal_path(request, project_uuid)
+            next_path = request.data.get('next')
+            if is_request_using_portal_domain(request, project_uuid):
+                handoff = create_portal_login_state(request, project_uuid, next_path)
+                if handoff:
+                    login_url, state, nonce = handoff
+                    response = Response({
+                        'success': True,
+                        'login_type': 'team',
+                        'redirect_url': login_url,
+                    })
+                    set_portal_login_nonce_cookie(response, request, state, nonce)
+                    return response
+                logger.warning('Portal login handoff is not configured; falling back to local login.')
+            next_url = get_portal_login_next_path(next_path) or portal_path(request, project_uuid)
             login_url = getattr(settings, 'LOGIN_URL', '/accounts/login/')
             return Response({
                 'success': True,

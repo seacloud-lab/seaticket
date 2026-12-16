@@ -8,6 +8,7 @@ from seahub.portal.apis import (
     PortalExternalLoginVerifyCodeView,
     PortalTeamEmailsView,
 )
+from seahub.portal.login_handoff import portal_login_callback_view, portal_login_complete_view
 
 PORTAL_URLCONF = 'seahub.portal_site_urls'
 PORTAL_DOMAIN_MIDDLEWARE = 'seahub.portal.middleware.PortalDomainMiddleware'
@@ -72,3 +73,19 @@ def test_team_emails_route_replaces_my_emails_in_both_modes(urlconf):
 def test_portal_mode_does_not_resolve_management_routes(path):
     with pytest.raises(Resolver404):
         resolve(path, urlconf=PORTAL_URLCONF)
+
+
+def test_portal_login_handoff_routes_resolve_in_expected_urlconfs():
+    match = resolve('/accounts/portal-login/callback/', urlconf=PORTAL_URLCONF)
+    assert match.url_name == 'portal_login_callback'
+    assert match.func is portal_login_callback_view
+
+    match = resolve('/portal-login/abc123_-XYZ/', urlconf='seahub.urls')
+    assert match.url_name == 'portal_login_complete'
+    assert match.func is portal_login_complete_view
+    assert match.kwargs['state'] == 'abc123_-XYZ'
+
+    with pytest.raises(Resolver404):
+        resolve('/portal-login/abc123/', urlconf=PORTAL_URLCONF)
+    with pytest.raises(Resolver404):
+        resolve('/accounts/portal-login/callback/', urlconf='seahub.urls')

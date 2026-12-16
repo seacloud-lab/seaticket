@@ -87,15 +87,11 @@
     return fetch('{% url "api-v1-portal-external-login-send-code" project_uuid=project_uuid %}', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrftoken },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, next: nextUrl })
     }).then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
       .then(data => {
         if (data && data.redirect_url) {
-          const redirectUrl = new URL(data.redirect_url, window.location.href);
-          if (nextUrl && data.login_type === 'team') {
-            redirectUrl.searchParams.set('next', nextUrl);
-          }
-          window.location.href = redirectUrl.href;
+          window.location.href = data.redirect_url;
           return null;
         }
         return data;
