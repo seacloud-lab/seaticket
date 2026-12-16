@@ -18,8 +18,17 @@ function isShiftKeyDown(e) {
   return e && e.shiftKey;
 }
 
+function handleButtonKeyDown(event) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) event.currentTarget.click();
+}
+
 export {
   isKeyPrintable,
   isCtrlKeyHeldDown,
   isShiftKeyDown,
+  handleButtonKeyDown,
 };

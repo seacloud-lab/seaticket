@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import classnames from 'classnames';
 import { Icon, CommonOperationConfirmationDialog, ClickOutside, ModalPortal } from '@/components';
 import { gettext } from '@/constants';
+import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import { isFunction } from '@/utils/type-detection';
 import { useSeaMetadataContext } from '../../../../context-provider';
-import { handleButtonKeyDown } from '../../../../utils/keyboard';
 
 import './index.css';
 

@@ -3,7 +3,7 @@ import classNames from 'classnames';
 import { IconButton, CustomizeNameDialog } from '@/components';
 import { gettext } from '@/constants';
 import { useViewsData } from '@/sea-metadata/hooks';
-import { handleButtonKeyDown } from '@/sea-metadata/utils/keyboard';
+import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import { isFunction } from '@/utils/type-detection';
 import { useSeaMetadataContext } from '../../../context-provider';
 import AllViews from './all-views';

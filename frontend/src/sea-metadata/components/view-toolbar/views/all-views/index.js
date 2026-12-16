@@ -2,8 +2,8 @@ import { useCallback, useRef, useState, useMemo, useEffect } from 'react';
 import classnames from 'classnames';
 import { SearchInput, IconButton, CustomizeDropdownItemText, EmptyTip } from '@/components';
 import { gettext, KeyCodes, mediaUrl } from '@/constants';
+import { handleButtonKeyDown } from '@/utils/keyboard-utils';
 import { useSeaMetadataContext } from '../../../../context-provider';
-import { handleButtonKeyDown } from '../../../../utils/keyboard';
 import CustomizePopover from '../../../popover/scoped-popover';
 
 import './index.css';
