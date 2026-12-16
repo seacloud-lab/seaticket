@@ -10,7 +10,6 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 from django.http import HttpResponseRedirect, Http404
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import Resolver404, resolve
 
 from seahub.auth import REDIRECT_FIELD_NAME
@@ -21,6 +20,7 @@ from seahub.portal.permissions import is_project_user
 from seahub.portal.visitor_session import ensure_visitor_cookie
 from seahub.portal.utils import can_preview_portal, get_portal_preview_username, load_portal_preview_token, portal_path, \
     set_portal_preview_session, get_request_project_and_portal_settings
+from seahub.portal.login_handoff import create_portal_login_state, get_portal_login_next_path, set_portal_login_nonce_cookie
 from seahub.portal.custom_domain import is_request_using_portal_domain
 from seahub import settings
 from seahub.project.utils import check_project_admin_permission
@@ -86,6 +86,17 @@ def portal_accounts_login_view(request):
     redirect_to = request.GET.get(REDIRECT_FIELD_NAME, '') or request.POST.get(REDIRECT_FIELD_NAME, '')
     if getattr(request.user, 'is_authenticated', False):
         return redirect(redirect_to or '/')
+
+    portal_domain = getattr(request, 'portal_domain', None)
+    if portal_domain:
+        binding = getattr(portal_domain, 'binding', None)
+        project_uuid = getattr(binding, 'project_uuid', '')
+        handoff = create_portal_login_state(request, project_uuid, redirect_to) if project_uuid else None
+        if handoff:
+            login_url, state, nonce = handoff
+            response = redirect(login_url)
+            set_portal_login_nonce_cookie(response, request, state, nonce)
+            return response
 
     if getattr(settings, 'ENABLE_CUSTOM_AUTH', False):
         return auth_views.custom_login(request, template_name='registration/login.html')
@@ -215,8 +226,8 @@ def portal_login_view(request, project_uuid):
         return render_error(request, _('Portal is not enabled'))
 
     context = _get_portal_login_context(request, project, portal_settings)
-    next_url = request.GET.get(REDIRECT_FIELD_NAME, '')
-    if url_has_allowed_host_and_scheme(next_url, allowed_hosts=()):
+    next_url = get_portal_login_next_path(request.GET.get(REDIRECT_FIELD_NAME))
+    if next_url:
         context['next_url'] = next_url
     return render(request, 'portal_login.html', context)
 

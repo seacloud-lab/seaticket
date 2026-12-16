@@ -13,6 +13,7 @@ from seahub.portal.apis import PortalCustomDomainTLSAskView, PortalExternalLogin
 from seahub.portal.chat.apis import PortalChatMessagesView, PortalChatSessionTitleView, PortalChatSessionsView, PortalChatSessionView, \
     PortalChatView, PortalChatImageView
 from seahub.portal.files import GetPortalUploadFileView, PortalFileView, PortalUploadFileView
+from seahub.portal.login_handoff import portal_login_callback_view
 from seahub.views import custom_css_view, i18n
 
 
@@ -22,6 +23,7 @@ urlpatterns = [
     re_path(r'^i18n/$', i18n, name='i18n'),
     re_path(r'^captcha/', include('captcha.urls')),
     re_path(r'^accounts/login/$', portal_accounts_login_view, name='auth_login'),
+    re_path(r'^accounts/portal-login/callback/$', portal_login_callback_view, name='portal_login_callback'),
     re_path(r'^accounts/', include('seahub.registration.urls')),
 
     re_path(r'^portal/(?P<project_uuid>[-0-9a-f]{36})/submit-issue/$', portal_view, name='portal_view'),
