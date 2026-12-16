@@ -8,6 +8,7 @@ import SidePanelChat from '@/project/main-panel/ask/side-panel-chat';
 import { generatorKnowledgeBaseURL } from '@/project/main-panel/knowledge-base/utils';
 import SeaMetadata, { CellType, VIEW_TOOL, EVENT_BUS_TYPE, useMetadataController } from '@/sea-metadata';
 import { VIEW_TYPE, STATISTIC_TYPE } from '@/sea-metadata/constants';
+import { getRowsByIds } from '@/sea-metadata/utils/row';
 import { Utils } from '@/utils/utils';
 import {
   PORTAL_CHAT_TABLE_NAME,
@@ -52,6 +53,32 @@ const getTableName = (viewID) => {
   return PORTAL_CHAT_TABLE_NAME;
 };
 
+const statusMenuOptions = (markAs) => [
+  { key: 'dismissed', label: gettext('Mark as dismissed'), callback: () => markAs('dismissed') },
+  { key: 'resolved', label: gettext('Mark as resolved'), callback: () => markAs('resolved') },
+  { key: 'open', label: gettext('Mark as open'), callback: () => markAs('open') },
+];
+
+const bulkStatusOptions = (rows, modifyRows) => {
+  if (!rows.length || !rows.every(row => row._panel === 'knowledge_gap')) return [];
+  return statusMenuOptions(status => {
+    const updates = {};
+    const previous = {};
+    for (const row of rows) {
+      if (row.gap_status === status) continue;
+      updates[row._id] = { gap_status: status };
+      previous[row._id] = { gap_status: row.gap_status };
+    }
+    const ids = Object.keys(updates);
+    if (ids.length) modifyRows(ids, updates, previous);
+  });
+};
+
+const createRowsTools = ({ rows, modifyRows }) => {
+  const children = bulkStatusOptions(rows, modifyRows);
+  return children.length ? [{ key: 'more', children }] : [];
+};
+
 const AnalysisSidePanel = ({ row, ...props }) => {
   if (row?._panel === 'knowledge_gap') {
     return <SidePanelKnowledgeGap row={row} {...props} />;
@@ -81,7 +108,7 @@ const ChatAnalysis = ({
   isAdmin: isProjectAdmin,
 }) => {
   const controller = useMetadataController();
-  const { getMetadata, modifyLocalRow } = useData();
+  const { getMetadata, modifyLocalRow, modifyLocalRows } = useData();
 
   const pendingGapIds = useRef(new Set());
   const isMountedRef = useRef(true);
@@ -126,11 +153,19 @@ const ChatAnalysis = ({
     }
   }, [projectUuid, workspaceID, projectName]);
 
-  const createContextMenuOptions = useCallback(({ selectedColumn, selectedPosition, rowGetterByIndex, isGroupView, updateRow }) => {
+  const createContextMenuOptions = useCallback(({
+    selectedColumn, selectedPosition, rowGetterByIndex, isGroupView, updateRow, rowMetrics, table, modifyRows,
+  }) => {
     if (selectedColumn?.key !== 'normalized_question') return [];
     const { rowIdx, groupRowIndex } = selectedPosition;
     const row = rowGetterByIndex({ isGroupView, groupRowIndex, rowIndex: rowIdx });
     if (row?._panel !== 'knowledge_gap') return [];
+
+    const selection = rowMetrics.idSelectedRowMap;
+    const selectedIds = Object.keys(selection);
+    if (selection[row._id] && selectedIds.length > 1) {
+      return bulkStatusOptions(getRowsByIds(table, selectedIds), modifyRows);
+    }
 
     const markAs = (status) => {
       if (row.gap_status === status) return;
@@ -143,9 +178,7 @@ const ChatAnalysis = ({
     return [
       { key: 'create_kb_record', label: gettext('Create a knowledge base record'), callback: () => createKnowledgeRecord(row) },
       'Divider',
-      { key: 'dismissed', label: gettext('Mark as dismissed'), callback: () => markAs('dismissed') },
-      { key: 'resolved', label: gettext('Mark as resolved'), callback: () => markAs('resolved') },
-      { key: 'open', label: gettext('Mark as open'), callback: () => markAs('open') },
+      ...statusMenuOptions(markAs),
     ];
   }, [createKnowledgeRecord]);
 
@@ -452,6 +485,13 @@ const ChatAnalysis = ({
       });
     },
 
+    modifyRows: async (rowsData) => {
+      const statuses = Object.fromEntries(rowsData.map(({ row_id, row }) => [row_id, row.gap_status]));
+      const response = await chatAPI.updateAdminKnowledgeGapStatuses(projectUuid, statuses);
+      modifyLocalRows(PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME, rowsData);
+      return response;
+    },
+
     modifyView: (viewID, viewData) => new Promise((resolve, reject) => {
       Object.keys(viewData).forEach(key => {
         const storageKey = key === 'sorts' ? getSortsKey(viewID) : key;
@@ -459,7 +499,7 @@ const ChatAnalysis = ({
       });
       resolve({ data: { success: true } });
     }),
-  }), [projectUuid, viewsData, getColumns, getMetadata, modifyLocalRow, controller]);
+  }), [projectUuid, viewsData, getColumns, getMetadata, modifyLocalRow, modifyLocalRows, controller]);
 
   const t = useMemo(() => {
     return {
@@ -482,6 +522,7 @@ const ChatAnalysis = ({
       localStorageNamePrefix={`seaqa-${projectUuid}-issues-analysis`}
       permission={PERMISSION_TYPES.READ_WRITE}
       viewTools={viewTools}
+      createRowsTools={createRowsTools}
       createContextMenuOptions={createContextMenuOptions}
       settings={settings}
     >

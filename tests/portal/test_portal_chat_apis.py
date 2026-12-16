@@ -14,6 +14,7 @@ from seahub.portal.chat.apis import (
     PortalAdminChatSessionsView,
     PortalAdminChatStatisticsView,
     PortalAdminChatUserUsageView,
+    PortalAdminKnowledgeGapsView,
     PortalChatImageView,
     PortalChatMessagesView,
     PortalChatSessionsView,
@@ -29,7 +30,7 @@ from seahub.portal.chat.utils import (
     rewrite_portal_chat_image_urls,
 )
 from seahub.portal.visitor_session import create_visitor_session
-from seahub.portal.models import PortalChatSessions, PortalChatMessages
+from seahub.portal.models import PortalChatAnalysis, PortalChatSessions, PortalChatMessages
 from seahub.project.constants import AIScenario
 from seahub.project.models import AIUsageStatistics
 from seahub.utils import uuid_str_to_32_chars
@@ -873,6 +874,59 @@ class TestPortalAdminChatAPIs:
             created_at=created_at, input_tokens=10, output_tokens=5, credit_used=0.25,
         )
         return session
+
+    def _bulk_gap_status_request(self, factory, project, user, statuses):
+        path = f'/api/v1/portal/{project.uuid}/admin/knowledge-gaps/'
+        request = factory.put(path, {'statuses': statuses}, format='json')
+        request.user = user
+        return PortalAdminKnowledgeGapsView.as_view()(request, project_uuid=str(project.uuid))
+
+    def _create_gap(self, project_uuid, user, status='open', evaluation='knowledge_gap'):
+        session = PortalChatSessions.objects.create_session(
+            project_uuid=str(project_uuid), session_name='question', username=user.username,
+        )
+        return PortalChatAnalysis.objects.create(
+            session_uuid=session.session_uuid, message_id='0001', evaluation=evaluation, gap_status=status,
+        )
+
+    def test_bulk_gap_status_and_undo(self, factory, real_project, project_creator):
+        first = self._create_gap(real_project.uuid, project_creator)
+        second = self._create_gap(real_project.uuid, project_creator, 'dismissed')
+        untouched = self._create_gap(real_project.uuid, project_creator)
+        for statuses in [('resolved', 'resolved'), ('open', 'dismissed')]:
+            response = self._bulk_gap_status_request(factory, real_project, project_creator, {
+                first.pk: statuses[0], second.pk: statuses[1],
+            })
+            assert response.status_code == 200
+            first.refresh_from_db()
+            second.refresh_from_db()
+            untouched.refresh_from_db()
+            assert (first.gap_status, second.gap_status, untouched.gap_status) == (*statuses, 'open')
+
+    @pytest.mark.parametrize('invalid, expected', [
+        ('foreign_project', 404), ('other_evaluation', 404), ('missing', 404),
+        ('bad_id', 400), ('bad_status', 400), ('non_admin', 403),
+    ])
+    def test_bulk_gap_status_rejects_entire_batch(self, factory, real_project, project_creator, auth_user,
+                                                 invalid, expected):
+        first = self._create_gap(real_project.uuid, project_creator)
+        second = self._create_gap(
+            uuid4() if invalid == 'foreign_project' else real_project.uuid, project_creator,
+            evaluation='answered' if invalid == 'other_evaluation' else 'knowledge_gap',
+        )
+        second_id = second.pk
+        if invalid == 'missing':
+            second_id += 10000
+        elif invalid == 'bad_id':
+            second_id = 'invalid'
+        response = self._bulk_gap_status_request(
+            factory, real_project, auth_user if invalid == 'non_admin' else project_creator,
+            {first.pk: 'resolved', second_id: 'unknown' if invalid == 'bad_status' else 'dismissed'},
+        )
+        assert response.status_code == expected
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert (first.gap_status, second.gap_status) == ('open', 'open')
 
     def test_list_sessions_is_paginated(self, factory, real_project, project_creator):
         for index in range(3):
