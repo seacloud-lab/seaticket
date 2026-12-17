@@ -21,9 +21,9 @@ from .connections_views import ConnectionViewsAPI, ConnectionViewAPI, \
 from .ai import ConvertRecordToTicket, ConvertTicketToKnowledgeBaseRecord, EmbeddingAnalysisView, EmbeddingAnalysisTaskStatusView, \
     RelatedRecordsView, ConvertPortalIssueToTicket
 from .api_tokens import ProjectAPITokensView, ProjectAPITokenView, ProjectNotificationJwtTokenView
-from .token_connections import ProjectConnectionListByTokenView, ProjectConnectionDetailByTokenView, \
-    ProjectConnectionRowDetailByTokenView
-from .search import SearchTicketsView, SearchTicketsAndDocumentsView
+from .token_apis import ProjectConnectionListByTokenView, ProjectConnectionDetailByTokenView, \
+    ProjectConnectionRowDetailByTokenView, ProjectSearchByTokenView
+from .search import ProjectSearchView, SearchTicketsView, SearchTicketsAndDocumentsView
 from .tags import TagsAPIView, TagAPIView
 from .agent import (
     AgentLogsView, AgentLogRunsView, AgentLogCancelAllActionsView, AgentRunDetailView,
@@ -83,6 +83,8 @@ urlpatterns = [
     re_path(r'^api/v1/project/connection-list/$', ProjectConnectionListByTokenView.as_view(), name='api-v1-connection-list-by-token'),
     re_path(r'^api/v1/project/connection-details/$', ProjectConnectionDetailByTokenView.as_view(), name='api-v1-connection-details-by-token'),
     re_path(r'^api/v1/project/connection-row-details/$', ProjectConnectionRowDetailByTokenView.as_view(), name='api-v1-connection-row-details-by-token'),
+    re_path(r'^api/v1/project/search/$', ProjectSearchByTokenView.as_view(), name='api-v1-project-search-by-token'),
+    re_path(r'^api/v1/projects/(?P<project_uuid>[-0-9a-f]{36})/search/$', ProjectSearchView.as_view(), name='api-v1-project-search'),
 
     # connection webhook
     re_path(r'^webhook/github/$', GithubWebhookView.as_view(), name='github_webhook'),

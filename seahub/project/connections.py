@@ -25,7 +25,7 @@ from seahub.api2.throttling import UserRateThrottle
 from seahub.api2.utils import api_error, to_python_boolean
 from seahub.utils import uuid_str_to_32_chars, gen_file_etag_and_modified_time
 from seahub.project.models import Projects, ProjectConnections, decrypt_config, \
-    ConnectionsViews, ProjectGithubAppInstallation, ProjectConnectionOauth
+    ProjectGithubAppInstallation, ProjectConnectionOauth
 from seahub.project.utils import check_project_admin_permission, check_project_permission, \
     extract_email_addresses, is_oauth_email_provider, create_connection, \
     get_connection_related_users
@@ -33,12 +33,8 @@ from seahub.utils.indexer import add_connection_sync_task, manual_sync_connectio
 from seahub.utils.webhook import update_github_issue_by_webhook, update_discourse_topic_by_webhook
 from seahub.utils.storage import get_attachment_file_response, get_connection_file, FileNotFound
 from seahub.utils.storage import if_none_match_hit, get_connection_file_metadata, is_safe_inline_attachment
-from seahub.seadb_models.utils import init_seadb_tables_from_schema, list_discourse_forum_replies_records, \
-    list_connection_view_records, list_github_issue_record_details, list_seafile_record_details, \
-    list_site_record_details, list_email_record_details, get_issue_record_by_pk, list_notion_record_details, \
-    list_general_task_record_details, build_general_task_row_data, build_jira_issue_row_data, \
-    build_linear_issue_row_data, get_connection_columns, list_linear_issue_record_details, \
-    list_confluence_record_details, list_discord_thread_record_details, list_jira_issue_record_details
+from seahub.seadb_models.utils import init_seadb_tables_from_schema, get_issue_record_by_pk, \
+    build_general_task_row_data, build_jira_issue_row_data, build_linear_issue_row_data, get_connection_columns
 from seahub.seadb_models.email_seadb_api import EmailSeaDBAPI
 from seahub.seadb_models.github_seadb_api import GitHubSeaDBAPI
 from seahub.seadb_models.discourse_seadb_api import DiscourseSeaDBAPI
@@ -72,6 +68,10 @@ from seahub.seadb_models.models import SchemaTables
 
 
 from django.utils import timezone
+
+from .connection_reads import (
+    get_connection_view, list_project_connections, read_connection_record_details, read_connection_view_records,
+)
 
 SEAQA_VERSION = getattr(settings, 'SEAQA_VERSION', 'Dev')
 
@@ -196,17 +196,6 @@ class ProjectConnectionsView(APIView):
         """get project connection records
         """
 
-        # role permission check
-        try:
-            current_page = int(request.GET.get('page', '1'))
-            per_page = int(request.GET.get('per_page', '100'))
-        except ValueError:
-            current_page = 1
-            per_page = 100
-
-        start = (current_page - 1) * per_page
-        end = start + per_page
-
         # resources check
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
@@ -219,15 +208,9 @@ class ProjectConnectionsView(APIView):
             error_msg = 'Permission denied.'
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
 
-        records = ProjectConnections.objects.filter(project_uuid=project_uuid, deleted=False)[start:end]
         is_project_admin = check_project_admin_permission(username, workspace.owner)
-
-        new_records = []
-        for record in records:
-            new_records.append(record.to_dict(is_admin=is_project_admin))
-
-
-        return Response({'records': new_records}, status=status.HTTP_200_OK)
+        records = list_project_connections(project_uuid, request.GET, is_admin=is_project_admin)
+        return Response({'records': records}, status=status.HTTP_200_OK)
 
     @require_org_context
     def post(self, request, project_uuid):
@@ -710,18 +693,8 @@ class ProjectConnectionDetailsView(APIView):
         if not project_connection:
             error_msg = f'project_connection {connection_id} not found.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
-        start = request.GET.get('start', 0)
-        limit = request.GET.get('limit', 1000)
-
         try:
-            start = int(start)
-            limit = int(limit)
-        except:
-            start = 0
-            limit = 1000
-
-        try:
-            view = ConnectionsViews.objects.get_view(project_uuid, project_connection, view_id)
+            view = get_connection_view(project_uuid, project_connection, view_id)
         except Exception as e:
             logger.error(e)
             error_msg = 'Internal Server Error'
@@ -733,8 +706,8 @@ class ProjectConnectionDetailsView(APIView):
 
         try:
             seadb_api = SeaDBAPI()
-            records, columns = list_connection_view_records(
-                seadb_api, project_uuid, project_connection, view, start, limit
+            records, columns = read_connection_view_records(
+                seadb_api, project_uuid, project_connection, view, request.GET,
             )
         except SQLGeneratorOptionInvalidError as e:
             logger.error(e)
@@ -1235,33 +1208,11 @@ class ProjectConnectionRecordView(APIView):
             error_msg = f'project_connection {connection_id} not found.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
 
-        seadb_api = SeaDBAPI()
-        if project_connection.type == ConnectionType.DISCOURSE_FORUM.value:
-            record, columns, linked_ticket_title = list_discourse_forum_replies_records(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.SITE.value:
-            record, columns, linked_ticket_title = list_site_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.GITHUB_ISSUE.value:
-            record, columns, linked_ticket_title = list_github_issue_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.SEAFILE.value:
-            record, columns, linked_ticket_title = list_seafile_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.EMAIL.value:
-            record, columns, linked_ticket_title = list_email_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.NOTION.value:
-            record, columns, linked_ticket_title = list_notion_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.CONFLUENCE.value:
-            record, columns, linked_ticket_title = list_confluence_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.GENERAL_TASK.value:
-            record, columns, linked_ticket_title = list_general_task_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.LINEAR.value:
-            record, columns, linked_ticket_title = list_linear_issue_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.DISCORD.value:
-            record, columns, linked_ticket_title = list_discord_thread_record_details(seadb_api, project_uuid, connection_id, record_id)
-        elif project_connection.type == ConnectionType.JIRA_ISSUE.value:
-            record, columns, linked_ticket_title = list_jira_issue_record_details(seadb_api, project_uuid, connection_id, record_id)
-
-        else:
+        result = read_connection_record_details(SeaDBAPI(), project_uuid, project_connection.type, connection_id, record_id)
+        if result is None:
             error_msg = 'type invalid.'
             return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
+        record, columns, linked_ticket_title = result
 
         related_users = get_connection_related_users(project_uuid, connection_id, project_connection.type)
 

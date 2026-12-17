@@ -1,6 +1,6 @@
 import axios from 'axios';
 import Cookies from 'js-cookie';
-import { siteRoot } from '../../constants';
+import { siteRoot } from '@/constants';
 
 class SearchAPI {
 
@@ -59,10 +59,9 @@ class SearchAPI {
   }
 
   search(projectUuid, query, connectionIds, timeFrom, timeTo, extraSources, cancelToken, semanticSearch) {
-    const url = `${this.server}/api/v1/search/`;
+    const url = `${this.server}/api/v1/projects/${projectUuid}/search/`;
     let params = {
       query: query,
-      project_uuid: projectUuid,
     };
     if (connectionIds) {
       params.connection_ids = connectionIds;

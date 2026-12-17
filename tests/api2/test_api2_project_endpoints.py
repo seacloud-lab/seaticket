@@ -10,7 +10,6 @@ from seahub.api2.endpoints.project import (
     WebpageRelatedInformationView,
     ProjectsView,
     ProjectView,
-    SearchView,
     TrashProjectView,
     TrashProjectsView,
     WorkspacesView,
@@ -20,7 +19,9 @@ from seahub.constants import PERMISSION_READ_WRITE
 from seahub.organizations.models import OrgGroup
 from seahub.group.models import GroupUser
 from seahub.project.constants import ConnectionType
-from seahub.project.models import Projects, Workspaces
+from seahub.project.models import ProjectAPIToken, Projects, Workspaces
+from seahub.project.search import ProjectSearchView
+from seahub.project.token_apis import ProjectSearchByTokenView
 from seahub.utils import uuid_str_to_32_chars
 
 
@@ -35,6 +36,17 @@ def test_trash_project_route_rejects_32_project_uuid(real_project):
     route = f'/api/v1/trash-projects/{uuid_str_to_32_chars(str(real_project.uuid))}/'
     with pytest.raises(Resolver404):
         resolve(route)
+
+
+def test_project_search_routes(real_project):
+    project_uuid = str(real_project.uuid)
+    match = resolve(f'/api/v1/projects/{project_uuid}/search/')
+    assert match.func.cls is ProjectSearchView
+    assert match.kwargs == {'project_uuid': project_uuid}
+    assert resolve('/api/v1/project/search/').func.cls is ProjectSearchByTokenView
+    for old_path in ('/api/v1/search/', '/api/v1/via-project-token/search/'):
+        with pytest.raises(Resolver404):
+            resolve(old_path)
 
 
 @pytest.mark.django_db
@@ -487,46 +499,38 @@ class TestProjectView:
 
 
 @pytest.mark.django_db
-class TestSearchView:
-
-    def test_post_project_uuid_invalid(self, factory, project_creator):
-        request = factory.post('/api/v1/search/', data={'workspace_id': 1, 'query': 'x'}, format='json')
-        request.user = project_creator
-
-        resp = SearchView.as_view()(request)
-
-        assert resp.status_code == 400
+class TestProjectSearchView:
 
     def test_post_permission_denied(self, factory, no_org_user, real_project):
         project = real_project
         request = factory.post(
-            '/api/v1/search/',
-            data={'project_uuid': project.uuid, 'workspace_id': project.workspace.id, 'query': 'x', 'connection_ids': [1]},
+            f'/api/v1/projects/{project.uuid}/search/',
+            data={'workspace_id': project.workspace.id, 'query': 'x', 'connection_ids': [1]},
             format='json',
         )
         request.user = no_org_user
 
-        resp = SearchView.as_view()(request)
+        resp = ProjectSearchView.as_view()(request, project_uuid=str(project.uuid))
 
         assert resp.status_code == 403
 
     def test_post_success(self, factory, project_creator, real_project):
         project = real_project
         request = factory.post(
-            '/api/v1/search/',
-            data={'project_uuid': project.uuid, 'query': 'x', 'connection_ids': [1]},
+            f'/api/v1/projects/{project.uuid}/search/',
+            data={'query': 'x', 'connection_ids': [1]},
             format='json',
         )
         request.user = project_creator
 
-        with patch('seahub.api2.endpoints.project.keyword_search', return_value=[{
+        with patch('seahub.project.search.keyword_search', return_value=[{
             'type': 'test_type',
             '_id': 1,
             'title': 'test_doc_title',
             'content': 'test doc content',
             'modified_time': '2026-03-27T17-45-00'
         }]):
-            resp = SearchView.as_view()(request)
+            resp = ProjectSearchView.as_view()(request, project_uuid=str(project.uuid))
 
         assert resp.status_code == 200
         assert resp.data == {'results': [{
@@ -539,9 +543,10 @@ class TestSearchView:
         assert Projects.objects.filter(uuid=project.uuid).exists()
 
     def test_post_cannot_authorize_with_another_workspace(self, factory, auth_user, real_project):
+        project = real_project
         own_workspace = Workspaces.objects.create(owner=auth_user.username, org_id=1)
         request = factory.post(
-            '/api/v1/search/',
+            f'/api/v1/projects/{project.uuid}/search/',
             data={
                 'project_uuid': str(real_project.uuid),
                 'workspace_id': own_workspace.id,
@@ -552,8 +557,8 @@ class TestSearchView:
         )
         request.user = auth_user
 
-        with patch('seahub.api2.endpoints.project.keyword_search') as search:
-            response = SearchView.as_view()(request)
+        with patch('seahub.project.search.keyword_search') as search:
+            response = ProjectSearchView.as_view()(request, project_uuid=str(project.uuid))
 
         assert response.status_code == 403
         search.assert_not_called()
@@ -561,9 +566,8 @@ class TestSearchView:
     def test_post_semantic_search_supports_portal_issue(self, factory, project_creator, real_project):
         project = real_project
         request = factory.post(
-            '/api/v1/search/',
+            f'/api/v1/projects/{project.uuid}/search/',
             data={
-                'project_uuid': project.uuid,
                 'query': 'x',
                 'extra_sources': ['portal_issue'],
                 'search_type': 'semantic_search',
@@ -580,17 +584,39 @@ class TestSearchView:
             'modified_time': '2026-03-27T17-45-00'
         }]
 
-        with patch('seahub.api2.endpoints.project.vector_search_with_text', return_value=[{
+        with patch('seahub.project.search.vector_search_with_text', return_value=[{
             'type': 'portal_issue',
             '_id': 9,
             'modified_time': '2026-03-27T17-45-00'
         }]), \
-                patch('seahub.api2.endpoints.project.retrieve_vector_search_rerank_data', return_value=reranked_results), \
-                patch('seahub.api2.endpoints.project.rank_vector_search_results', return_value=reranked_results):
-            resp = SearchView.as_view()(request)
+                patch('seahub.project.search.retrieve_vector_search_rerank_data', return_value=reranked_results), \
+                patch('seahub.project.search.rank_vector_search_results', return_value=reranked_results):
+            resp = ProjectSearchView.as_view()(request, project_uuid=str(project.uuid))
 
         assert resp.status_code == 200
         assert resp.data == {'results': reranked_results}
+
+
+@pytest.mark.django_db
+class TestProjectSearchByTokenView:
+    def test_preserves_indexer_params_and_result_fields(self, factory, real_project, project_creator):
+        token = ProjectAPIToken.objects.add(real_project, 'search-client', project_creator.username, 'r')
+        request = factory.post('/api/v1/project/search/?count=3', {
+            'query': 'x', 'connection_ids': [7], 'extra_sources': ['ticket'],
+            'time_from': '2026-01-01', 'time_to': '2026-01-15',
+        }, format='json', HTTP_AUTHORIZATION=f'Token {token.token}')
+        hits = [{'_id': 12, 'connection_id': 7, 'url': 'https://example.com/page'}]
+        with patch('seahub.project.search.keyword_search', return_value=hits) as search:
+            response = ProjectSearchByTokenView.as_view()(request)
+
+        assert response.status_code == 200
+        assert response.data == {'results': hits}
+        search.assert_called_once_with({
+            'project_uuid': uuid_str_to_32_chars(str(real_project.uuid)),
+            'query': 'x', 'connection_ids': [7], 'extra_sources': ['ticket'],
+            'time_from': '2026-01-01', 'time_to': '2026-01-15',
+            'count': 3, 'username': project_creator.username,
+        })
 
 
 @pytest.mark.django_db
