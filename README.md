@@ -30,5 +30,3 @@ From that experience, we consistently ran into the same problems:
 
 In response to these challenges, we created SeaTicket, an AI-powered support center for our community and customers.
 
-
-

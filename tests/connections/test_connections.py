@@ -7,6 +7,7 @@ import pytest
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
+from uuid import uuid4
 
 from seahub.project.connections import (
     ProjectConnectionsView,
@@ -32,7 +33,10 @@ from seahub.project.utils import extract_email_addresses_to_display, get_email_o
 from seahub.project.agent import AgentActionConfirmView
 from seahub.seadb_models.models import SchemaTables
 from seahub.project.models import ProjectAPIToken, ProjectConnectionOauth
-from seahub.project.token_connections import ProjectConnectionListByTokenView
+from seahub.project.token_apis import (
+    ProjectConnectionDetailByTokenView, ProjectConnectionListByTokenView,
+    ProjectConnectionRowDetailByTokenView,
+)
 from seahub.portal.models import PortalCustomer
 from seahub.project.constants import ConnectionType, EMAIL_ACCOUNT_TYPE_SHARED, EMAIL_OAUTH_CONFIGS
 from seahub.utils.storage import FileNotFound
@@ -1438,13 +1442,99 @@ class TestProjectConnectionDetailsView:
         request.user = project_creator
 
         with patch('seahub.project.connections.SeaDBAPI', return_value=Mock()), \
-                patch('seahub.project.connections.list_connection_view_records', return_value=([{'_pk': 1}], ['c'])) as list_mock:
+                patch('seahub.project.connection_reads.list_connection_view_records', return_value=([{'_pk': 1}], ['c'])) as list_mock:
             resp = ProjectConnectionDetailsView.as_view()(request, project_uuid=str(project.uuid), connection_id=str(site_connection.id))
 
         assert resp.status_code == 200
         assert 'records' in resp.data
         assert resp.data['records'][0]['_pk'] == 1
         list_mock.assert_called_once()
+
+
+class TestProjectConnectionReadsByToken:
+    @pytest.fixture
+    def token_header(self, real_project, project_creator):
+        token = ProjectAPIToken.objects.add(real_project, 'connection-reader', project_creator.username, 'r')
+        return {'HTTP_AUTHORIZATION': f'Token {token.token}'}
+
+    @pytest.mark.parametrize('by_id', [True, False])
+    def test_view_details(self, factory, real_project, site_connection, token_header, by_id):
+        lookup = {'connection_id': site_connection.id} if by_id else {'name': site_connection.name, 'type': site_connection.type}
+        request = factory.get('/api/v1/project/connection-details/', {
+            **lookup, 'view_id': 'view-id', 'start': 3, 'limit': 4,
+        }, **token_header)
+        view = Mock()
+        with patch('seahub.project.token_apis.SeaDBAPI') as seadb, \
+                patch('seahub.project.connection_reads.ConnectionsViews.objects.get_view', return_value=view), \
+                patch('seahub.project.connection_reads.list_connection_view_records', return_value=([{'_pk': 1}], ['column'])) as read:
+            response = ProjectConnectionDetailByTokenView.as_view()(request)
+        assert response.status_code == 200
+        assert response.data == {'records': [{'_pk': 1}]}
+        read.assert_called_once_with(seadb.return_value, str(real_project.uuid), site_connection, view, 3, 4)
+
+    @pytest.mark.parametrize('source, reader, key', [
+        ('github_issue', 'list_github_issue_record_details', '_pk'),
+        ('notion', 'list_notion_record_details', 'record_id'),
+        ('confluence', 'list_confluence_record_details', 'record_id'),
+    ])
+    def test_row_details_use_shared_reader(self, factory, real_project, connection_factory, token_header, source, reader, key):
+        connection = connection_factory(connection_type=source)
+        lookup = {'name': connection.name, 'type': connection.type} if key == '_pk' else {'connection_id': connection.id}
+        request = factory.get('/api/v1/project/connection-row-details/', {**lookup, key: 12}, **token_header)
+        record = {'_pk': 12}
+        with patch('seahub.project.token_apis.SeaDBAPI') as seadb, \
+                patch(f'seahub.project.connection_reads.{reader}', return_value=(record, ['column'], 'ticket')) as read:
+            response = ProjectConnectionRowDetailByTokenView.as_view()(request)
+        assert response.status_code == 200
+        assert response.data == {'row_details': record}
+        read.assert_called_once_with(seadb.return_value, str(real_project.uuid), connection.id, 12)
+
+    def test_site_reads_url_and_content_once(self, factory, site_connection, token_header):
+        request = factory.get('/api/v1/project/connection-row-details/', {
+            'connection_id': site_connection.id, 'record_id': 12,
+        }, **token_header)
+        record = {'_pk': 12, 'url': 'https://example.com/page', 'content': 'page content'}
+        with patch('seahub.project.token_apis.SeaDBAPI') as seadb:
+            query = seadb.return_value.query_rows
+            query.return_value = {'results': [record], 'metadata': []}
+            response = ProjectConnectionRowDetailByTokenView.as_view()(request)
+        assert response.status_code == 200
+        assert response.data == {'row_details': record}
+        query.assert_called_once()
+        assert '`url`, `content`' in query.call_args.args[1]
+        assert 'WHERE _pk = 12' in query.call_args.args[1]
+
+    @pytest.mark.parametrize('params', [
+        {}, {'url': 'https://example.com'}, {'record_id': 0}, {'_pk': 'invalid'}, {'record_id': 1, '_pk': 1},
+    ])
+    def test_row_details_require_one_positive_id(self, factory, site_connection, token_header, params):
+        request = factory.get('/api/v1/project/connection-row-details/', {
+            'connection_id': site_connection.id, **params,
+        }, **token_header)
+        with patch('seahub.project.token_apis.SeaDBAPI') as seadb:
+            response = ProjectConnectionRowDetailByTokenView.as_view()(request)
+        assert response.status_code == 400
+        seadb.assert_not_called()
+
+    @pytest.mark.parametrize('view_class, path', [
+        (ProjectConnectionDetailByTokenView, '/api/v1/project/connection-details/'),
+        (ProjectConnectionRowDetailByTokenView, '/api/v1/project/connection-row-details/'),
+    ])
+    @pytest.mark.parametrize('case, expected', [('other-project', 404), ('inactive', 404), ('deleted', 404), ('mixed', 400)])
+    def test_connection_lookup_scope(self, factory, site_connection, token_header, view_class, path, case, expected):
+        params = {'connection_id': site_connection.id, 'record_id': 12, 'view_id': 'view-id'}
+        if case == 'mixed':
+            params.update(name=site_connection.name, type=site_connection.type)
+        else:
+            field, value = {'other-project': ('project_uuid', uuid4()), 'inactive': ('is_active', False),
+                            'deleted': ('deleted', True)}[case]
+            setattr(site_connection, field, value)
+            site_connection.save(update_fields=[field])
+        request = factory.get(path, params, **token_header)
+        with patch('seahub.project.token_apis.SeaDBAPI') as seadb:
+            response = view_class.as_view()(request)
+        assert response.status_code == expected
+        seadb.assert_not_called()
 
 
 class TestProjectConnectionMetaView:
@@ -1754,12 +1844,13 @@ class TestProjectConnectionRecordView:
         request.user = project_creator
 
         with patch('seahub.project.connections.SeaDBAPI', return_value=Mock()), \
-                patch('seahub.project.connections.list_email_record_details',
-                      return_value=(record, [], '')):
+                patch('seahub.project.connection_reads.list_email_record_details',
+                      return_value=(record, [], 'Linked ticket')):
             response = ProjectConnectionRecordView.as_view()(
                 request, project_uuid=project.uuid, connection_id=str(connection.id), record_id='1')
 
         assert response.status_code == 200
+        assert response.data['linked_ticket_title'] == 'Linked ticket'
         assert response.data['record']['emails'][0] == {
             'email_from': 'Иван Тестов <sender@example.invalid>',
             'email_to': '"Recipient [Sales]" <recipient@example.invalid>',
@@ -1777,7 +1868,7 @@ class TestProjectConnectionRecordView:
         request.user = project_creator
 
         with patch('seahub.project.connections.SeaDBAPI', return_value=Mock()), \
-                patch('seahub.project.connections.list_email_record_details',
+                patch('seahub.project.connection_reads.list_email_record_details',
                       return_value=({'emails': []}, [], '')):
             response = ProjectConnectionRecordView.as_view()(
                 request, project_uuid=project.uuid, connection_id=str(connection.id), record_id='1')
@@ -1831,7 +1922,7 @@ class TestProjectConnectionRecordView:
         seadb = Mock()
 
         with patch('seahub.project.connections.SeaDBAPI', return_value=seadb), \
-                patch('seahub.project.connections.list_site_record_details', return_value=({}, [], '')):
+                patch('seahub.project.connection_reads.list_site_record_details', return_value=({}, [], '')):
             resp = ProjectConnectionRecordView.as_view()(request, project_uuid=project.uuid, connection_id=str(site_connection.id), record_id='1')
 
         assert resp.status_code == 200

@@ -26,12 +26,11 @@ from seahub.project.models import Workspaces, Projects, ProjectGroupOrders, \
 from seahub.group.utils import group_id_to_name
 from seahub.project.utils import check_project_limit, check_project_admin_permission, \
     convert_project_trash_names, check_project_permission, delete_project, restore_trash_project_name, \
-    rank_vector_search_results, is_url_end_with_number, parse_webpage_url, is_current_server, extract_fields_from_url, \
+    is_url_end_with_number, parse_webpage_url, is_current_server, extract_fields_from_url, \
     get_org_project_connections_by_prefix_url, get_org_project_connections_by_connection_ids
-from seahub.seadb_models.utils import init_seadb_tables_from_schema, ensure_portal_issues_seadb_table, retrieve_vector_search_rerank_data
+from seahub.seadb_models.utils import init_seadb_tables_from_schema, ensure_portal_issues_seadb_table
 from seahub.project.seadb_api import SeaDBAPI
 from seahub.utils.decorators import require_org_context
-from seahub.utils.indexer import keyword_search, vector_search_with_text
 from seahub.portal.models import PortalDomainAlias
 
 from seahub.seadb_models.models import SchemaTables
@@ -570,93 +569,6 @@ class ProjectView(APIView):
 
         return Response({'success': True}, status=status.HTTP_200_OK)
 
-
-class SearchView(APIView):
-    authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (IsAuthenticated, )
-    throttle_classes = (UserRateThrottle, )
-
-    @require_org_context
-    def post(self, request):
-        project_uuid = request.data.get('project_uuid')
-        if not project_uuid:
-            error_msg = 'project_uuid invalid.'
-            return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
-
-        query = request.data.get('query')
-        if not query:
-            error_msg = 'query invalid.'
-            return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
-
-        search_type = request.data.get('search_type', 'keyword_search')
-        if search_type not in ('keyword_search', 'semantic_search'):
-            error_msg = 'search_type invalid.'
-            return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
-
-        try:
-            count = int(request.GET.get('count', '20'))
-        except ValueError:
-            count = 20
-
-        extra_sources = request.data.get('extra_sources', [])
-        if extra_sources and not isinstance(extra_sources, list):
-            error_msg = 'extra_sources invalid.'
-            return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
-
-        connection_ids = request.data.get('connection_ids')
-        if not connection_ids and not extra_sources:
-            error_msg = 'sources invalid.'
-            return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
-
-        time_from = request.data.get('time_from')
-        time_to = request.data.get('time_to')
-
-        project = Projects.objects.get_project_by_uuid(project_uuid, include_deleted=False)
-        if not project:
-            error_msg = f'project {project_uuid} not found.'
-            return api_error(status.HTTP_404_NOT_FOUND, error_msg)
-
-        username = request.user.username
-        if not check_project_permission(username, project.workspace.owner):
-            error_msg = 'Permission denied.'
-            return api_error(status.HTTP_403_FORBIDDEN, error_msg)
-
-        params = {
-            'project_uuid': uuid_str_to_32_chars(project_uuid),
-            'query': query,
-            'connection_ids': connection_ids,
-            'extra_sources': extra_sources,
-            'count': count,
-            'time_from': time_from,
-            'time_to': time_to
-        }
-        
-        if search_type == 'keyword_search':
-            results = keyword_search(params)
-        else:
-            results = vector_search_with_text(params)
-            org_id = request.user.org.org_id if is_org_context(request) else -1
-            # preparing required fields for reranking
-            results = retrieve_vector_search_rerank_data(SeaDBAPI(), uuid_str_to_32_chars(project_uuid), results)
-
-            # rerank
-            results = rank_vector_search_results({'ai_summary': query}, results, org_id, project_uuid)
-
-        # returns only the required fields
-        formatted_results = []
-        for result in results:
-            res = {
-                'type': result['type'],
-                '_id': result['_id'],
-                'title': result['title'],
-                'content': result['content'],
-                'modified_time': result['modified_time']
-            }
-            connection_id = result.get('connection_id')
-            if connection_id:
-                res['connection_id'] = connection_id
-            formatted_results.append(res)
-        return Response({'results': formatted_results})
 
 class TrashProjectsView(APIView):
     authentication_classes = (TokenAuthentication, SessionAuthentication)
