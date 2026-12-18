@@ -37,6 +37,10 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
     [latestDraftMessage],
   );
   const latestRegenerationReport = latestDraftMessage?.regenerationReport || '';
+  const latestPhaseOutputs = useMemo(
+    () => latestDraftMessage?.phaseOutputs || {},
+    [latestDraftMessage],
+  );
 
   const instructionHistory = useMemo(() => (
     messages
@@ -83,6 +87,7 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
       regeneration_report: latestRegenerationReport,
       suggestions: latestDrafts,
       removed_suggestion_ids: latestRemovedIds,
+      phase_outputs: latestPhaseOutputs,
     }).then((result) => {
       if (result?.skipped) return;
       const savedSuggestions = result?.suggestions || latestDrafts;
@@ -95,7 +100,7 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
     }).finally(() => {
       setIsApplying(false);
     });
-  }, [hasUnappliedDrafts, instructionHistory, isApplying, latestDraftMessage, latestDrafts, latestRemovedIds, latestRegenerationReport, onApplied, run.id]);
+  }, [hasUnappliedDrafts, instructionHistory, isApplying, latestDraftMessage, latestDrafts, latestPhaseOutputs, latestRemovedIds, latestRegenerationReport, onApplied, run.id]);
 
   const getMessages = useCallback(() => {
     return new Promise((resolve, reject) => {
@@ -111,13 +116,18 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
       instruction,
       previous_drafts: latestDrafts,
       removed_suggestion_ids: latestRemovedIds,
+      phase_outputs: latestPhaseOutputs,
     }).then((res) => {
       const suggestions = res.data?.suggestions || [];
       const removedSuggestionIds = res.data?.removed_suggestion_ids || [];
       const regenerationReport = res.data?.regeneration_report || '';
+      const phaseOutputs = {
+        ...latestPhaseOutputs,
+        ...(res.data?.phase_outputs || {}),
+      };
       const versionId = slugid.nice();
       setMessages(prev => [...prev, {
-        role: 'assistant', suggestions, regenerationReport, removedSuggestionIds, versionId,
+        role: 'assistant', suggestions, regenerationReport, removedSuggestionIds, phaseOutputs, versionId,
       }]);
       const emptyText = removedSuggestionIds.length > 0
         ? gettext('Pending suggestions were removed.')
@@ -137,7 +147,7 @@ const RegenerateChatPanel = ({ run, onClose, onApplied }) => {
       chatRef.current?.setAsk([instruction]);
       throw error;
     });
-  }, [latestDrafts, latestRemovedIds, run]);
+  }, [latestDrafts, latestPhaseOutputs, latestRemovedIds, run]);
 
   useEffect(() => {
     setMessages([]);
