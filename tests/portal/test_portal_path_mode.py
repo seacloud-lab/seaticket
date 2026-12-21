@@ -162,6 +162,23 @@ def test_custom_domain_my_issue_next_uses_public_path(factory, real_project, set
 
 
 @pytest.mark.django_db
+def test_custom_domain_chat_rewrite_preserves_site_root(factory, real_project, settings):
+    settings.ENABLE_PORTAL_DOMAIN = True
+    settings.SITE_ROOT = '/tickets/'
+    settings.ALLOWED_HOSTS = ['support.local.test']
+    root_urlconf = ModuleType('portal_chat_test_urls')
+    root_urlconf.urlpatterns = [path('tickets/', include('seahub.portal_site_urls'))]
+    settings.ROOT_URLCONF = root_urlconf
+    project_uuid = str(real_project.uuid)
+    PortalCustomDomain.objects.create(project_uuid=project_uuid, domain='support.local.test', verified=True)
+    request = factory.get('/tickets/chat/', HTTP_HOST='support.local.test')
+
+    assert PortalDomainMiddleware(lambda _request: None).process_request(request) is None
+    assert request.path_info == f'/tickets/portal/{project_uuid}/chat/'
+    assert resolve(request.path_info).url_name == 'portal_view'
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize('next_url, allowed', [
     ('', False),
     ('https://other.example.com/my-issues/42/', False),

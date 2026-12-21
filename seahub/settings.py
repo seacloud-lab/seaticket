@@ -913,6 +913,7 @@ DISCORD_REDIRECT_URL = configs.get('DISCORD_REDIRECT_URL', '')
 # Single-server deployments use /portals/<token>/ on the main site by default.
 ENABLE_PORTAL_DOMAIN = configs.get('ENABLE_PORTAL_DOMAIN', False)
 PORTAL_SERVICE_ROOT_DOMAIN = configs.get('PORTAL_SERVICE_ROOT_DOMAIN', '')
+PORTAL_CHAT_WIDGETS = configs.get('PORTAL_CHAT_WIDGETS', {})
 
 JIRA_CLIENT_ID = configs.get('JIRA_CLIENT_ID', '')
 JIRA_CLIENT_SECRET = configs.get('JIRA_CLIENT_SECRET', '')

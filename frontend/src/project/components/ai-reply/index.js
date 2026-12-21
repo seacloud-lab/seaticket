@@ -4,6 +4,7 @@ import classnames from 'classnames';
 import { CustomizeMarkdownViewer as CustomizeMarkdownViewerComponent, LinkVerifiedDialog } from '@/components';
 import ResourceDetailsDialog from '@/project/components/resource-details-dialog';
 import { hasOwnProperty } from '@/utils/object-utils';
+import { getHttpUrl } from '@/utils/validate/url';
 import CustomizeDefinition from './customize-definition';
 import CustomizeLink from './customize-link';
 import CustomizeLinkReference from './customize-link-reference';
@@ -19,8 +20,11 @@ const AIReply = forwardRef(({
   workspaceID,
   className: propsClassName,
   canPreviewLinkedFile = true,
+  compact,
   openDocument,
   usePublicSourceLinks = false,
+  openLinksInNewTab,
+  resolveImage,
 }, ref) => {
   const [aiMessageType, setAIMessageType] = useState('rich-text');
   const [className, setClassName] = useState('');
@@ -71,9 +75,8 @@ const AIReply = forwardRef(({
 
   const openConnectionRecord = useCallback((event, record) => {
     if (usePublicSourceLinks) {
-      if (record?.url) {
-        window.open(record.url, '_blank', 'noopener,noreferrer');
-      }
+      const url = getHttpUrl(record?.url);
+      if (url) window.open(url.href, '_blank', 'noopener,noreferrer');
       return;
     }
     handleConnectionRecord(record);
@@ -96,10 +99,17 @@ const AIReply = forwardRef(({
         render: (<CustomizeLinkReference />)
       },
       [ELementTypes.LINK]: {
-        render: (<CustomizeLink canPreviewLinkedFile={canPreviewLinkedFile} openDocument={openDocument} mdFiles={mdFiles} />)
+        render: (
+          <CustomizeLink
+            canPreviewLinkedFile={canPreviewLinkedFile}
+            openDocument={openDocument}
+            openLinksInNewTab={openLinksInNewTab}
+            mdFiles={mdFiles}
+          />
+        )
       }
     };
-  }, [sources, mdFiles, canPreviewLinkedFile, openConnectionRecord, openDocument]);
+  }, [sources, mdFiles, canPreviewLinkedFile, openConnectionRecord, openDocument, openLinksInNewTab]);
 
   const beforeAIReplyRenderCallback = useCallback((value) => {
     const valueCount = value.length;
@@ -109,12 +119,9 @@ const AIReply = forwardRef(({
       setAIMessageType('rich-text');
     }
     const lastDom = value[valueCount - 1];
-    if (lastDom.type === 'paragraph' && lastDom.children.length > 2) {
-      const last2Child = lastDom.children[lastDom.children.length - 2];
-      if (last2Child.type === 'link' && last2Child.url.startsWith('file:///sea-ticket/')) {
-        setClassName('ends-with-link');
-      }
-    }
+    const lastLink = lastDom?.type === 'paragraph' && lastDom.children.length > 2
+      ? lastDom.children[lastDom.children.length - 2] : null;
+    setClassName(lastLink?.type === 'link' && lastLink.url?.startsWith('file:///sea-ticket/') ? 'ends-with-link' : '');
   }, []);
 
   const switchResource = useCallback((step) => {
@@ -139,14 +146,17 @@ const AIReply = forwardRef(({
   return (
     <>
       {aiReply && (
-        <div className={classnames('seaqa-ai-reply', aiMessageType, className, propsClassName)}>
+        <div className={classnames('seaqa-ai-reply', aiMessageType, className, propsClassName, { 'seaqa-ai-reply--compact': compact })}
+          aria-live={openLinksInNewTab && messageId === 'typing' ? 'off' : undefined}>
           <CustomizeMarkdownViewerComponent
             value={aiReply}
             showTOC={false}
-            isShowLoading={messageId?.startsWith('typing') && messageId === 'typing' ? false : true}
+            isShowLoading={messageId !== 'typing'}
             options={options}
             beforeRenderCallback={beforeAIReplyRenderCallback}
             onDefinitionClick={openConnectionRecord}
+            resolveImage={resolveImage}
+            loadImages={messageId !== 'typing'}
           />
         </div>
       )}

@@ -14,7 +14,7 @@ import './index.css';
 
 const CommonMessage = ({
   chatId, message, settings, projectUuid, projectName, workspaceID, isApplied,
-  showOperations, usePublicSourceLinks = false,
+  showOperations, usePublicSourceLinks = false, embedded, resolveImage,
 }) => {
   const markdownMessageRef = useRef(null);
 
@@ -47,7 +47,11 @@ const CommonMessage = ({
           projectUuid={projectUuid}
           workspaceID={workspaceID}
           openDocument={openDocument}
+          canPreviewLinkedFile={!embedded}
+          compact={embedded}
           usePublicSourceLinks={usePublicSourceLinks}
+          openLinksInNewTab={embedded}
+          resolveImage={resolveImage}
         />
         {showOperations && (<MessageOperations getAIReply={getAIReply} />)}
       </div>

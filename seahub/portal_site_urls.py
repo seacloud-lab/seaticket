@@ -12,11 +12,12 @@ from seahub.portal.apis import PortalCustomDomainTLSAskView, PortalExternalLogin
 
 from seahub.portal.chat.apis import PortalChatMessagesView, PortalChatSessionTitleView, PortalChatSessionsView, PortalChatSessionView, \
     PortalChatView, PortalChatImageView
+from seahub.portal.chat.widget_views import widget_urlpatterns
 from seahub.portal.files import GetPortalUploadFileView, PortalFileView, PortalUploadFileView
 from seahub.views import custom_css_view, i18n
 
 
-urlpatterns = [
+urlpatterns = widget_urlpatterns + [
     re_path(r'^portals/(?P<portal_token>[^/]+)/(?P<portal_page>.*)$', portal_path_view, name='portal_path_view'),
     re_path(r'^custom-css/$', custom_css_view, name='custom_css'),
     re_path(r'^i18n/$', i18n, name='i18n'),

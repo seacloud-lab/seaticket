@@ -2,30 +2,28 @@ import { gettext } from '@/constants';
 import { generatorKnowledgeBaseURL } from '@/project/main-panel/knowledge-base/utils';
 import { generatorTicketURL } from '@/project/main-panel/tickets/utils';
 import { getResourceIconURL, getInternalNetworkAddress } from '@/project/utils';
-
-const isPublicHttpUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url.trim());
+import { getHttpUrl } from '@/utils/validate/url';
 
 export const formatSources = (sources, { workspaceID, projectName, usePublicSourceLinks = false } = {}) => {
   if (!Array.isArray(sources) || sources.length === 0) return [];
-  return sources.slice(0).map(source => {
+  return sources.map(source => {
+    if (usePublicSourceLinks && !source) return { url: '' };
     const { type, ai_summary, connection_id, _id, title } = source;
-    let url = '';
-    if (usePublicSourceLinks) {
-      url = isPublicHttpUrl(source?.url) ? source.url.trim() : '';
-    } else {
-      url = !type || type === 'unknown' ? source?.url : getInternalNetworkAddress(type, _id, { workspaceID, projectName, connectionID: connection_id });
-    }
-    const urlObject = url ? new URL(url) : { href: '' };
+    const url = usePublicSourceLinks ? source.url
+      : !type || type === 'unknown' ? source.url : getInternalNetworkAddress(type, _id, { workspaceID, projectName, connectionID: connection_id });
+    const urlObject = usePublicSourceLinks ? getHttpUrl(url) : url ? new URL(url) : null;
+    const sourceTitle = usePublicSourceLinks
+      ? (typeof title === 'string' && title.trim() ? title.replace(/[\r\n]+/g, ' ') : urlObject?.hostname) : title;
 
     return {
       key: `${type}_${connection_id || ''}_${_id}`,
       _id,
       type,
       icon: getResourceIconURL(type),
-      url: urlObject.href,
+      url: urlObject?.href || '',
       connection_id,
-      title: title ? title.replaceAll('"', '\'') : ' ',
-      content: ai_summary,
+      title: sourceTitle ? sourceTitle.replaceAll('"', '\'') : ' ',
+      content: usePublicSourceLinks && typeof ai_summary !== 'string' ? '' : ai_summary,
       mtime: source?.bumped_at || source?.mtime || source?.updated_at || source?.modified_time || '',
       filename: source.filename,
       path: source.path,
@@ -117,7 +115,8 @@ export const transformReferencesToMarkdown = (value = '', sources = []) => {
       if (!linkReference) return `[Reference ${order}]`;
       const linkReferenceIncludesParentheses = linkReference.endsWith(')');
       const validLinkReference = linkReferenceIncludesParentheses ? linkReference.slice(0, -1) : linkReference;
-      const urlObject = new URL(validLinkReference);
+      const urlObject = getHttpUrl(validLinkReference);
+      if (!urlObject) return match;
       const url = urlObject.href;
       const sourceIndex = sources.findIndex(source => source.url === url);
       if (sourceIndex > -1) return `[Reference ${sourceIndex + 1}]${linkReferenceIncludesParentheses ? ')' : ''}`;

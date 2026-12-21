@@ -5,6 +5,7 @@ from django.http import HttpResponseNotFound, HttpResponseRedirect
 from django.urls import Resolver404, resolve
 from django.utils.deprecation import MiddlewareMixin
 
+from seahub.portal.chat.widget_config import WIDGET_ROUTE_NAMES
 from seahub.portal.models import PortalCustomDomain
 from seahub.portal.paths import get_internal_portal_path
 from seahub.portal.utils import PORTAL_DOMAIN_TYPE_SERVICE_ALIAS, get_request_project_and_portal_settings, resolve_portal_domain
@@ -17,17 +18,16 @@ PASS_THROUGH_PREFIXES = ('/accounts/', '/captcha/', '/custom-css/', '/i18n/', '/
 PORTAL_PASS_THROUGH_PREFIXES = ('/api/v1/portal/', '/file/portal/', '/file/portal-chat-image/', '/upload-file/portal/', '/portal/', '/portal-external/')
 
 
-def _get_project_uuid_from_origin_path(normalized_path):
+def _resolve_origin_path(normalized_path):
     if normalized_path == '/':
-        return ''
+        return None
     try:
-        match = resolve(normalized_path)
+        return resolve(normalized_path)
     except Resolver404:
         try:
-            match = resolve('%s/' % normalized_path)
+            return resolve('%s/' % normalized_path)
         except Resolver404:
-            return ''
-    return match.kwargs.get('project_uuid') or ''
+            return None
 
 
 class PortalDomainMiddleware(MiddlewareMixin):
@@ -55,7 +55,11 @@ class PortalDomainMiddleware(MiddlewareMixin):
             return None
 
         request.portal_domain = portal_domain
-        requested_project_uuid = _get_project_uuid_from_origin_path(normalized_path)
+        match = _resolve_origin_path(normalized_path)
+        if match and match.url_name in WIDGET_ROUTE_NAMES:
+            return None
+
+        requested_project_uuid = match.kwargs.get('project_uuid') if match else None
         if requested_project_uuid and requested_project_uuid != project_uuid:
             return HttpResponseNotFound()
 
@@ -67,13 +71,15 @@ class PortalDomainMiddleware(MiddlewareMixin):
         if any(normalized_path == prefix.rstrip('/') or normalized_path.startswith(prefix) for prefix in PASS_THROUGH_PREFIXES):
             return None
 
+        site_root = settings.SITE_ROOT.rstrip('/')
+        app_path = normalized_path.removeprefix(site_root) if site_root and normalized_path.startswith(site_root + '/') else normalized_path
         if requested_project_uuid and any(
-            normalized_path == prefix.rstrip('/') or normalized_path.startswith(prefix)
+            app_path == prefix.rstrip('/') or app_path.startswith(prefix)
             for prefix in PORTAL_PASS_THROUGH_PREFIXES
         ):
             return None
 
-        internal_path = get_internal_portal_path(project_uuid, normalized_path)
+        internal_path = get_internal_portal_path(project_uuid, app_path)
         if not internal_path:
             return HttpResponseNotFound()
 

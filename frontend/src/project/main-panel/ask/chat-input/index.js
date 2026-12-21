@@ -102,6 +102,9 @@ const ChatInput = forwardRef(({
   enableSkills = true,
   skillCommands = [],
   placeholder = '',
+  embedded = false,
+  inputLabel,
+  maxLength,
   api,
 }, ref) => {
   const chatAPI = api || defaultChatAPI;
@@ -364,6 +367,7 @@ const ChatInput = forwardRef(({
 
   const onKeyDown = useCallback((event) => {
     const keyCode = event.keyCode;
+    if (event.nativeEvent.isComposing || keyCode === 229) return;
     if (enableSkills && (keyCode === Utils.keyCodes.backspace || keyCode === DELETE_KEY_CODE)) {
       const textarea = inputRef.current;
       const deleteRange = getSkillCommandDeleteRange(value, textarea.selectionStart, textarea.selectionEnd, keyCode, skillCommands);
@@ -384,6 +388,7 @@ const ChatInput = forwardRef(({
       const textarea = inputRef.current;
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
+      if (maxLength != null && value.length - (end - start) >= maxLength) return;
 
       const newValue = value.substring(0, start) + '\n' + value.substring(end);
       setValue(newValue);
@@ -409,7 +414,7 @@ const ChatInput = forwardRef(({
       onSendMessage();
       return;
     }
-  }, [value, onSendMessage, isShowSkillCommandSelector, skillCommandOptions, onSkillCommandChange, closeSkillCommandSelector, enableSkills, skillCommands]);
+  }, [value, onSendMessage, isShowSkillCommandSelector, skillCommandOptions, onSkillCommandChange, closeSkillCommandSelector, enableSkills, skillCommands, maxLength]);
 
   const onMouseUp = useCallback((event) => {
     const selection = window.getSelection();
@@ -475,6 +480,7 @@ const ChatInput = forwardRef(({
   }, [onImagesUpload]);
 
   useEffect(() => {
+    if (embedded) return;
     const query = new URLSearchParams(window.location.search).get('query')?.trim();
     if (!query || readOnly) return;
 
@@ -520,13 +526,11 @@ const ChatInput = forwardRef(({
 
   useEffect(() => {
     const dom = domRef.current;
-    const handleResize = () => {
-      if (!dom) return;
-      setWidth(dom.offsetWidth);
-    };
-    const resizeObserver = new ResizeObserver(handleResize);
-    dom && resizeObserver.observe(dom);
-  }, []);
+    if (!canSelectModel || !dom) return;
+    const resizeObserver = new ResizeObserver(() => setWidth(dom.offsetWidth));
+    resizeObserver.observe(dom);
+    return () => resizeObserver.disconnect();
+  }, [canSelectModel]);
 
   const disabled = isReply || readOnly;
   const isSimple = width <= 673;
@@ -549,7 +553,9 @@ const ChatInput = forwardRef(({
 
   return (
     <div
-      className={classnames('seaqa-ai-ask-chat-input-wrapper', { 'disabled': disabled })}
+      className={classnames('seaqa-ai-ask-chat-input-wrapper', {
+        'disabled': disabled, 'seaqa-ai-ask-chat-input-wrapper--embedded': embedded,
+      })}
       ref={domRef}
       { ...domProps }
     >
@@ -575,9 +581,11 @@ const ChatInput = forwardRef(({
               onPaste={onPaste}
               onChange={onValueChange}
               placeholder={placeholder || gettext('What problem do you want to solve?')}
-              tabIndex={-1}
+              tabIndex={embedded ? 0 : -1}
               rows={1}
               disabled={disabled}
+              aria-label={inputLabel}
+              maxLength={maxLength}
             />
             <div ref={previewContentRef} className="message-input message-input-preview">{renderInputPreview()}</div>
             {isShowSkillCommandSelector && !disabled && (
@@ -619,7 +627,15 @@ const ChatInput = forwardRef(({
                   icon="btn-send"
                   className="seaqa-ai-ask-icon-btn icon-send-wrapper no-hover-bg"
                   onClick={sendDisabled ? () => {} : onSendMessage}
+                  role="button"
                   aria-label={gettext('Send')}
+                  aria-disabled={sendDisabled}
+                  tabIndex={embedded && !sendDisabled ? 0 : undefined}
+                  onKeyDown={event => {
+                    if (sendDisabled || (event.key !== 'Enter' && event.key !== ' ')) return;
+                    event.preventDefault();
+                    onSendMessage(event);
+                  }}
                 />
                 <Tooltip target={sendBtnRef} placement="top">
                   {isUploadingAttachment ? gettext('Uploading...') : gettext('Send')}
