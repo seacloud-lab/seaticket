@@ -8263,6 +8263,10 @@ msgid "Chat is currently unavailable."
 msgstr "聊天暂不可用。"
 
 #: frontend/src/pages/portal-widget/index.js
+msgid "This chat has ended. Your next question will start a new chat."
+msgstr "此会话已结束，下次发送问题时会开启新会话。"
+
+#: frontend/src/pages/portal-widget/index.js
 msgid "Chat has reached its usage limit."
 msgstr "聊天已达到使用额度上限。"
 
@@ -8285,6 +8289,14 @@ msgstr "暂时无法回答，请稍后再试。"
 #: frontend/src/pages/portal-widget/index.js
 msgid "The answer could not be confirmed. Your question was not sent again."
 msgstr "无法确认回答，问题未自动重发。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "A reply is still in progress."
+msgstr "回答仍在生成中。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "No new answer was found. Your question was not sent again."
+msgstr "未查到新的回答，问题未自动重发。"
 
 #: frontend/src/pages/portal-widget/index.js
 msgid "Close chat"

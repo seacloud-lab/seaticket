@@ -162,7 +162,8 @@ def test_custom_domain_my_issue_next_uses_public_path(factory, real_project, set
 
 
 @pytest.mark.django_db
-def test_custom_domain_chat_rewrite_preserves_site_root(factory, real_project, settings):
+@pytest.mark.parametrize('public_path,internal_page', [('/tickets/chat/', 'chat/'), ('/tickets/', '')])
+def test_custom_domain_rewrite_preserves_site_root(factory, real_project, settings, public_path, internal_page):
     settings.ENABLE_PORTAL_DOMAIN = True
     settings.SITE_ROOT = '/tickets/'
     settings.ALLOWED_HOSTS = ['support.local.test']
@@ -171,11 +172,27 @@ def test_custom_domain_chat_rewrite_preserves_site_root(factory, real_project, s
     settings.ROOT_URLCONF = root_urlconf
     project_uuid = str(real_project.uuid)
     PortalCustomDomain.objects.create(project_uuid=project_uuid, domain='support.local.test', verified=True)
-    request = factory.get('/tickets/chat/', HTTP_HOST='support.local.test')
+    request = factory.get(public_path, HTTP_HOST='support.local.test')
 
     assert PortalDomainMiddleware(lambda _request: None).process_request(request) is None
-    assert request.path_info == f'/tickets/portal/{project_uuid}/chat/'
+    assert request.path_info == f'/tickets/portal/{project_uuid}/{internal_page}'
     assert resolve(request.path_info).url_name == 'portal_view'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('path_info', ['/tickets/static/widget/v1/loader.js', '/tickets/media/css/seaqa-ui.css', '/tickets/accounts/login/'])
+def test_custom_domain_pass_through_respects_site_root(factory, real_project, settings, path_info):
+    settings.ENABLE_PORTAL_DOMAIN = True
+    settings.SITE_ROOT = '/tickets/'
+    settings.ALLOWED_HOSTS = ['support.local.test']
+    root_urlconf = ModuleType('portal_pass_through_test_urls')
+    root_urlconf.urlpatterns = [path('tickets/', include('seahub.portal_site_urls'))]
+    settings.ROOT_URLCONF = root_urlconf
+    PortalCustomDomain.objects.create(project_uuid=real_project.uuid, domain='support.local.test', verified=True)
+    request = factory.get(path_info, HTTP_HOST='support.local.test')
+
+    assert PortalDomainMiddleware(lambda _request: None).process_request(request) is None
+    assert request.path_info == path_info
 
 
 @pytest.mark.django_db

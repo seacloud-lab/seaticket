@@ -49,6 +49,7 @@ const CommonMessage = ({
           openDocument={openDocument}
           canPreviewLinkedFile={!embedded}
           compact={embedded}
+          embedded={embedded}
           usePublicSourceLinks={usePublicSourceLinks}
           openLinksInNewTab={embedded}
           resolveImage={resolveImage}

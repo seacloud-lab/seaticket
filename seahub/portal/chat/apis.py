@@ -53,7 +53,7 @@ from seahub.portal.permissions import get_portal_tmp_upload_owner_id
 from seahub.portal.chat.constants import PORTAL_CHAT_ADMIN_IMAGE_TOKEN_TYPE
 from seahub.portal.chat.widget_auth import (
     WidgetAuthentication, WidgetChatAuthenticationMixin, WidgetChatPermission, WidgetVisitor,
-    widget_chat_endpoint, widget_ip, widget_rate_limited,
+    widget_chat_endpoint, widget_ip, widget_rate_limit_response,
 )
 from seahub.portal.chat.widget_reply import (
     WidgetRun, WidgetRunLost, build_widget_reply_response, widget_error, widget_history, widget_send_fields,
@@ -82,9 +82,14 @@ def _get_session_or_error(project_uuid, session_uuid, username):
     return session, None
 
 
-def _reject_portal_chat_usage_limit(status_code, message, project_uuid, session_uuid, query, username, *, widget=False):
-    if widget:
-        return widget_error(status_code, 'quota_exceeded' if status_code == status.HTTP_402_PAYMENT_REQUIRED else 'rate_limited')
+def _reject_portal_chat_usage_limit(status_code, message, project_uuid, session_uuid, query, username, *, widget_install=None):
+    if widget_install:
+        code = 'quota_exceeded' if status_code == status.HTTP_402_PAYMENT_REQUIRED else 'rate_limited'
+        logger.info(
+            'Widget portal quota rejected: install=%s project=%s code=%s reason=%s',
+            widget_install.widget_id, project_uuid, code, message,
+        )
+        return widget_error(status_code, code)
 
     logger.warning(
         'Portal chat rejected: project=%s session=%s reason=%s',
@@ -163,8 +168,9 @@ class PortalChatSessionsView(WidgetChatAuthenticationMixin, APIView):
         if widget:
             if not isinstance(request.data, dict) or set(request.data) - {'session_name'}:
                 return widget_error(400, 'invalid_request')
-            if widget_rate_limited('create', request, request.auth.install):
-                return widget_error(429, 'rate_limited')
+            limit_response = widget_rate_limit_response('create', request, request.auth.install)
+            if limit_response is not None:
+                return limit_response
             session_name = 'Website chat'
         else:
             session_name = request.data.get('session_name', '')
@@ -595,8 +601,10 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
             return widget_error(404, 'session_not_found') if widget else error
         if not widget:
             return self._send_reply(request, project_uuid, session.session_uuid, query, stream, clear_context)
-        if widget_rate_limited('send', request, request.auth.install):
-            return widget_error(429, 'rate_limited')
+        install = request.auth.install
+        limit_response = widget_rate_limit_response('send', request, install)
+        if limit_response is not None:
+            return limit_response
 
         run = WidgetRun(session)
         if not run.acquire():
@@ -607,9 +615,10 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
             handed_off = response.streaming
             return response
         except WidgetRunLost:
+            logger.warning('Widget generation rejected: install=%s project=%s reason=run_lost', install.widget_id, project_uuid)
             return widget_error(503, 'reply_not_saved')
         except Exception:
-            logger.warning('Widget chat generation failed.')
+            logger.warning('Widget generation failed: install=%s project=%s reason=upstream_unavailable', install.widget_id, project_uuid)
             return widget_error(502, 'upstream_unavailable')
         finally:
             if not handed_off:
@@ -617,6 +626,7 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
 
     def _send_reply(self, request, project_uuid, current_session_uuid, query, stream, clear_context=False, widget_run=None):
         widget = widget_run is not None
+        widget_install = request.auth.install if widget else None
         portal_settings = get_portal_chat_settings(request.project)
         username = request.identity['username']
 
@@ -636,14 +646,14 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
             if rate_limit_message:
                 return _reject_portal_chat_usage_limit(
                     status.HTTP_429_TOO_MANY_REQUESTS, rate_limit_message,
-                    project_uuid, current_session_uuid, query, username, widget=widget,
+                    project_uuid, current_session_uuid, query, username, widget_install=widget_install,
                 )
 
         project_credit_used = get_project_portal_chat_credit_used(project_uuid)
         if project_credit_used >= portal_settings['daily_chat_credit_limit']:
             return _reject_portal_chat_usage_limit(
                 status.HTTP_429_TOO_MANY_REQUESTS, 'Portal chat daily quota exceeded.',
-                project_uuid, current_session_uuid, query, username, widget=widget,
+                project_uuid, current_session_uuid, query, username, widget_install=widget_install,
             )
 
         # Check AI quota of org
@@ -651,7 +661,7 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
         if check_ai_limit(org_id):
             return _reject_portal_chat_usage_limit(
                 status.HTTP_402_PAYMENT_REQUIRED, 'AI credit not enough.',
-                project_uuid, current_session_uuid, query, username, widget=widget,
+                project_uuid, current_session_uuid, query, username, widget_install=widget_install,
             )
 
         try:

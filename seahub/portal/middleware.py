@@ -68,11 +68,14 @@ class PortalDomainMiddleware(MiddlewareMixin):
             if custom_domain:
                 return HttpResponseRedirect('%s://%s%s' % (request.scheme, custom_domain.domain, request.get_full_path()))
 
-        if any(normalized_path == prefix.rstrip('/') or normalized_path.startswith(prefix) for prefix in PASS_THROUGH_PREFIXES):
+        site_root = settings.SITE_ROOT.rstrip('/')
+        app_path = normalized_path
+        if site_root and (normalized_path == site_root or normalized_path.startswith(site_root + '/')):
+            app_path = normalized_path.removeprefix(site_root) or '/'
+
+        if any(app_path == prefix.rstrip('/') or app_path.startswith(prefix) for prefix in PASS_THROUGH_PREFIXES):
             return None
 
-        site_root = settings.SITE_ROOT.rstrip('/')
-        app_path = normalized_path.removeprefix(site_root) if site_root and normalized_path.startswith(site_root + '/') else normalized_path
         if requested_project_uuid and any(
             app_path == prefix.rstrip('/') or app_path.startswith(prefix)
             for prefix in PORTAL_PASS_THROUGH_PREFIXES

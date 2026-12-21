@@ -21,6 +21,7 @@ const AIReply = forwardRef(({
   className: propsClassName,
   canPreviewLinkedFile = true,
   compact,
+  embedded = false,
   openDocument,
   usePublicSourceLinks = false,
   openLinksInNewTab,
@@ -43,8 +44,8 @@ const AIReply = forwardRef(({
     let sources = formatSources(message.sources, { workspaceID, projectName, usePublicSourceLinks });
     let mdFiles = [];
     value = transformMDFileToLink(value, mdFiles, messageId);
-    value = transformKBToLink(value, { workspaceID, projectName });
-    value = transformTicketToLink(value, { workspaceID, projectName });
+    value = transformKBToLink(value, { workspaceID, projectName, textOnly: embedded });
+    value = transformTicketToLink(value, { workspaceID, projectName, textOnly: embedded });
 
     if (value && messageId === 'typing') {
       const referenceXRegex = /<reference_(\d+)>/g;
@@ -66,7 +67,7 @@ const AIReply = forwardRef(({
       sources,
       mdFiles,
     };
-  }, [message, projectName, workspaceID, messageId, usePublicSourceLinks]);
+  }, [message, projectName, workspaceID, messageId, usePublicSourceLinks, embedded]);
 
   const handleConnectionRecord = useCallback((record) => {
     setResource(record);

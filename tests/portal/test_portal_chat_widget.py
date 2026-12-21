@@ -12,6 +12,7 @@ from django.template.loader import get_template
 from django.test import Client
 from django.urls import include, path, resolve
 
+from seahub.portal.chat import widget_auth
 from seahub.portal.chat.widget_reply import WidgetRun, WidgetRunLost
 from seahub.portal.models import PortalChatMessages, PortalChatSessions, PortalCustomDomain, PortalDomainAlias
 from seahub.portal.visitor_session import _sign_visitor_uuid, create_visitor_session
@@ -93,9 +94,7 @@ def test_widget_uses_portal_sources_and_return_shape(widget):
     reply = response.json()
     assert reply['ai_reply'] == ANSWER
     assert reply['sources'] == SOURCES
-    assert reply['session_uuid'] == session
-    assert reply['attachments'] == []
-    assert 'thought_process' not in reply
+    assert set(reply) == {'ai_reply', 'sources', 'user_message_id', 'ai_reply_message_id'}
     args = widget.upstream.call_args.args[0]
     assert args['connection_ids'] == [15, 16]
     assert args['extra_sources'] == ['knowledge_base', 'ticket']
@@ -107,9 +106,16 @@ def test_widget_uses_portal_sources_and_return_shape(widget):
     assert messages['messages'][-1]['id'] == reply['ai_reply_message_id']
     assert messages['messages'][-1]['content'] == ANSWER
     assert messages['messages'][-1]['sources'] == SOURCES
+    assert all(set(message) == {'id', 'content', 'role', 'sources'} for message in messages['messages'])
 
 
 def test_widget_and_portal_send_the_same_ai_parameters(widget):
+    sources = [{
+        **SOURCES[0], 'connection_id': 15, '_id': 42, 'path': 'internal-guide',
+        'mtime': '2026-07-01T12:00:00Z', 'type': 'knowledge_base', 'ai_summary': 'Guide summary',
+        'private_field': {'raw_notes': 'Internal metadata'},
+    }]
+    widget.upstream.return_value['sources'] = sources
     project_settings = widget.project.get_settings()
     project_settings['prompt'] = 'Product support'
     project_settings['portal']['chat_prompt'] = 'Answer from the help center.'
@@ -137,8 +143,17 @@ def test_widget_and_portal_send_the_same_ai_parameters(widget):
         assert widget_params['project_prompt'] == 'Product support'
         assert widget_params['portal_chat_prompt'] == 'Answer from the help center.'
 
-    for field in ('ai_reply', 'sources', 'attachments'):
-        assert widget_reply.json()[field] == portal_reply.json()[field]
+    assert widget_reply.json()['ai_reply'] == portal_reply.json()['ai_reply']
+    assert portal_reply.json()['attachments'] == []
+    assert portal_reply.json()['sources'] == sources
+    portal_history = history(widget, portal_session.session_uuid, {'secure': True}).json()['messages'][-1]
+    assert portal_history['sources'] == sources
+    assert 'attachments' in portal_history and 'as_context' in portal_history
+    public_sources = [{
+        **SOURCES[0], 'updated_at': '2026-07-01T12:00:00Z', 'type': 'knowledge_base', 'ai_summary': 'Guide summary',
+    }]
+    assert widget_reply.json()['sources'] == public_sources
+    assert history(widget, session, headers).json()['messages'][-1]['sources'] == public_sources
 
 
 @pytest.mark.parametrize('check,value,status,code', [
@@ -191,7 +206,7 @@ def test_widget_image_uses_existing_proxy_and_checks_visitor(widget, monkeypatch
     file_mock.assert_called_once_with(str(widget.project.uuid), 'attachments/ticket/12/guide.png')
 
 
-def test_widget_rejects_private_portals_bad_hosts_fields_and_other_visitors(widget):
+def test_widget_rejects_bad_hosts_fields_and_other_visitors(widget):
     assert bootstrap(widget).status_code == 200
     assert widget.client.post(widget.path + 'bootstrap/', secure=True, HTTP_ORIGIN=EMBED_ORIGIN).status_code == 403
     assert widget.client.post(widget.path + 'bootstrap/', secure=True, HTTP_HOST='other.example.net').status_code == 404
@@ -208,13 +223,107 @@ def test_widget_rejects_private_portals_bad_hosts_fields_and_other_visitors(widg
     assert widget.client.get(widget.sessions, HTTP_AUTHORIZATION='Widget', secure=True).status_code == 401
     assert widget.client.get(widget.sessions.replace(str(widget.project.uuid), str(uuid4())), **headers).status_code == 403
     assert widget.client.post(widget.sessions, {}, **{**headers, 'HTTP_HOST': 'other.example.net'}).status_code == 403
+    widget.upstream.assert_not_called()
+
+
+@pytest.mark.parametrize('setting,value', [('allow_anonymous', False), ('enable_password_protection', True)])
+def test_non_public_portal_frame_does_not_bootstrap(widget, monkeypatch, setting, value):
+    session, headers = create_session(widget)
     project_settings = widget.project.get_settings()
-    project_settings['portal']['enable_password_protection'] = True
+    project_settings['portal'][setting] = value
     widget.project.settings = json.dumps(project_settings)
     widget.project.save(update_fields=['settings'])
+    rendered = Mock(side_effect=lambda request, template, context, status: HttpResponse('Widget', status=status))
+    monkeypatch.setattr('seahub.portal.chat.widget_views.render', rendered)
+
+    page = widget.client.get(widget.path, secure=True)
+    assert page.status_code == 403
+    assert rendered.call_args.args[2]['bootstrap_url'] == ''
+    assert f'frame-ancestors {EMBED_ORIGIN}' in page['Content-Security-Policy']
     assert bootstrap(widget).status_code == 403
     assert send(widget, session, headers).status_code == 401
     widget.upstream.assert_not_called()
+
+
+def test_disabled_install_rejects_existing_credentials(widget, settings):
+    session, headers = create_session(widget)
+    settings.PORTAL_CHAT_WIDGETS = {widget.widget_id: {**widget.row, 'enabled': False}}
+
+    assert widget.client.get(widget.path, secure=True).status_code == 404
+    assert bootstrap(widget).status_code == 404
+    assert history(widget, session, headers).status_code == 401
+
+
+@pytest.mark.parametrize('method,suffix,data', [
+    ('put', '', {'session_name': 'New title'}),
+    ('delete', '', {}),
+    ('post', 'generate-title/', {'query': 'Question', 'ai_reply': 'Answer'}),
+])
+def test_session_management_does_not_accept_widget_credentials(widget, method, suffix, data):
+    session, headers = create_session(widget)
+    response = getattr(widget.client, method)(
+        f'{widget.sessions}{session}/{suffix}', data, content_type='application/json', **headers,
+    )
+    assert response.status_code == 401
+    assert PortalChatSessions.objects.get(session_uuid=session).session_name == 'Website chat'
+
+
+def test_widget_token_renews_idle_ttl_without_exceeding_absolute_expiry(widget, monkeypatch):
+    clock = Mock(return_value=100)
+    monkeypatch.setattr(widget_auth, 'time', SimpleNamespace(time=clock))
+    session, headers = create_session(widget)
+    key = widget_auth._token_key(headers['HTTP_AUTHORIZATION'].split()[1])
+    touch = Mock(wraps=cache.touch)
+    monkeypatch.setattr(cache, 'touch', touch)
+
+    clock.return_value += widget_auth.IDLE_TIMEOUT - 1
+    assert history(widget, session, headers).status_code == 200
+    touch.assert_called_once_with(key, widget_auth.IDLE_TIMEOUT)
+
+    clock.return_value = 100 + widget_auth.ABSOLUTE_TIMEOUT - 5
+    assert history(widget, session, headers).status_code == 200
+    touch.assert_called_with(key, 5)
+    clock.return_value += 5
+    assert history(widget, session, headers).json() == {
+        'detail': 'Widget session expired.', 'error_code': 'widget_session_expired',
+    }
+
+
+def test_widget_rejects_token_when_idle_cache_entry_expires(widget):
+    session, headers = create_session(widget)
+    cache.delete(widget_auth._token_key(headers['HTTP_AUTHORIZATION'].split()[1]))
+    response = history(widget, session, headers)
+    assert response.status_code == 401
+    assert response.json()['error_code'] == 'widget_session_expired'
+
+
+def test_widget_bootstrap_rate_limit(widget, monkeypatch):
+    monkeypatch.setitem(widget_auth.RATE_LIMITS, 'bootstrap', (1, 60, 120))
+    monkeypatch.setattr(widget_auth, 'time', SimpleNamespace(time=lambda: 120))
+
+    assert bootstrap(widget).status_code == 200
+    response = bootstrap(widget)
+    assert response.status_code == 429
+    assert response.json() == {'error_code': 'rate_limited'}
+
+
+@pytest.mark.parametrize('add_results,status', [([False, True, True, True], 200), ([False, False], 503)])
+def test_widget_bootstrap_handles_missing_rate_counter(widget, monkeypatch, add_results, status):
+    backend = SimpleNamespace(
+        add=Mock(side_effect=add_results), incr=Mock(side_effect=ValueError('Key not found')), set=Mock(wraps=cache.set),
+    )
+    monkeypatch.setattr(widget_auth, 'cache', backend)
+    response = bootstrap(widget)
+    assert response.status_code == status
+    assert backend.add.call_args_list[0] == backend.add.call_args_list[1]
+    if status == 503:
+        assert response.json() == {'error_code': 'rate_limit_unavailable'}
+        backend.set.assert_not_called()
+
+
+@pytest.mark.parametrize('meta', [{}, {'REMOTE_ADDR': None}, {'HTTP_X_FORWARDED_FOR': 42}, {'REMOTE_ADDR': 'invalid'}])
+def test_widget_ip_tolerates_missing_and_invalid_metadata(meta):
+    assert widget_auth.widget_ip(SimpleNamespace(META=meta)) == '-'
 
 
 def test_widget_reloads_portal_sources_without_separate_approval(widget):
@@ -259,12 +368,13 @@ def _stream(upstream, *entries):
 
 def test_stream_returns_deltas_before_commit_and_preserves_final_links(widget):
     session, headers = create_session(widget)
+    sources = [None, {**SOURCES[0], '_id': 42, 'path': 'internal-guide'}]
     raw = _stream(
         widget.upstream,
         b'data: {"status":{"detail":"private upstream diagnostic"}}',
         b'data: {"answer":"See [the"}',
         b'data: {"answer":" guide](https://docs.example.net/reset)."}',
-        ('data: ' + json.dumps({'results': {'answer': ANSWER, 'sources': SOURCES}})).encode(),
+        ('data: ' + json.dumps({'results': {'answer': ANSWER, 'sources': sources}})).encode(),
     )
     response = send(widget, session, headers, stream=True)
     assert response.status_code == 200
@@ -278,13 +388,14 @@ def test_stream_returns_deltas_before_commit_and_preserves_final_links(widget):
     assert json.loads(next(chunks).removeprefix(b'data: ')) == {'answer': ' guide](https://docs.example.net/reset).'}
     result = json.loads(next(chunks).removeprefix(b'data: '))['results']
     assert result['ai_reply'] == ANSWER
-    assert result['sources'] == SOURCES
+    assert result['sources'] == [{}, SOURCES[0]]
     assert list(chunks) == [b'data: [DONE]\n\n']
     raw.__exit__.assert_called_once()
     messages = history(widget, session, headers).json()
     assert not messages['running_task']
     assert len(messages['messages']) == 2
     assert messages['messages'][-1]['content'] == ANSWER
+    assert messages['messages'][-1]['sources'] == result['sources']
 
 
 @pytest.mark.parametrize('stream', [False, True])

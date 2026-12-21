@@ -6,8 +6,10 @@ import { getHttpUrl } from '@/utils/validate/url';
 
 export const formatSources = (sources, { workspaceID, projectName, usePublicSourceLinks = false } = {}) => {
   if (!Array.isArray(sources) || sources.length === 0) return [];
-  return sources.map(source => {
-    if (usePublicSourceLinks && !source) return { url: '' };
+  return sources.map((source, index) => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return { key: `source_${index}`, type: 'unknown', title: ' ', url: '' };
+    }
     const { type, ai_summary, connection_id, _id, title } = source;
     const url = usePublicSourceLinks ? source.url
       : !type || type === 'unknown' ? source.url : getInternalNetworkAddress(type, _id, { workspaceID, projectName, connectionID: connection_id });
@@ -16,7 +18,7 @@ export const formatSources = (sources, { workspaceID, projectName, usePublicSour
       ? (typeof title === 'string' && title.trim() ? title.replace(/[\r\n]+/g, ' ') : urlObject?.hostname) : title;
 
     return {
-      key: `${type}_${connection_id || ''}_${_id}`,
+      key: usePublicSourceLinks ? `source_${index}` : `${type}_${connection_id || ''}_${_id}`,
       _id,
       type,
       icon: getResourceIconURL(type),
@@ -50,10 +52,11 @@ export const transformMDFileToLink = (value = '', mdFiles = [], messageId) => {
 };
 
 // Render seaqa-kb-entry as a direct link to the created KB record
-export const transformKBToLink = (value, { workspaceID, projectName }) => {
+export const transformKBToLink = (value, { workspaceID, projectName, textOnly = false }) => {
   if (!value) return value;
   const kbEntryRegex = /<seaqa-kb-entry\s+id=(?:["'])(\d+)(?:["'])\s+title=(?:["'])(.*?)(?:["'])\s*\/>/g;
   return value.replace(kbEntryRegex, (match, kbId, title) => {
+    if (textOnly) return toMarkdownText(title);
     const kbUrl = generatorKnowledgeBaseURL({ kb: { _id: kbId }, workspaceID, projectName });
     return `[${title}](${kbUrl})`;
   });
@@ -70,11 +73,14 @@ const escapeMarkdownLinkTitle = (value = '') => {
   return value.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]');
 };
 
+const toMarkdownText = (title) => decodeHtmlEntities(title).replace(/[\r\n]+/g, ' ').replace(/[\\`*_{}[\]()#+\-.!<>|&~]/g, '\\$&');
+
 // Render seaqa-ticket as a direct link to the created ticket
-export const transformTicketToLink = (value, { workspaceID, projectName }) => {
+export const transformTicketToLink = (value, { workspaceID, projectName, textOnly = false }) => {
   if (!value) return value;
   const ticketEntryRegex = /<seaqa-ticket\s+id=(?:["'])(\d+)(?:["'])\s+title=(?:["'])(.*?)(?:["'])\s*\/>/g;
   return value.replace(ticketEntryRegex, (match, ticketId, title) => {
+    if (textOnly) return toMarkdownText(title);
     const ticketUrl = generatorTicketURL({ ticket: { _id: ticketId }, workspaceID, projectName });
     const decodedTitle = decodeHtmlEntities(title);
     const safeTitle = escapeMarkdownLinkTitle(decodedTitle);

@@ -23,6 +23,8 @@ LEASE_SECONDS = AI_REPLY_TIMEOUT * 2 + 30
 HEARTBEAT_SECONDS = 10
 MAX_QUERY_CHARS = 4000
 MAX_EVENT_BYTES = 1024 * 1024
+WIDGET_SOURCE_FIELDS = ('title', 'url', 'ai_summary', 'type')
+WIDGET_SOURCE_TIME_FIELDS = ('bumped_at', 'mtime', 'updated_at', 'modified_time')
 
 
 def widget_error(status, code):
@@ -113,6 +115,29 @@ class WidgetRun:
         self.released = True
 
 
+def _widget_source(source):
+    if not isinstance(source, dict):
+        return {}
+    public = {key: source[key] for key in WIDGET_SOURCE_FIELDS if isinstance(source.get(key), str)}
+    for key in WIDGET_SOURCE_TIME_FIELDS:
+        value = source.get(key)
+        if isinstance(value, str) and value:
+            public['updated_at'] = value
+            break
+    return public
+
+
+def _widget_message(entry, project_uuid, username):
+    data = serialize_portal_chat_message(entry, project_uuid, username)
+    return {
+        'id': data['id'],
+        'role': data['role'],
+        'content': data['content'],
+        # Keep source slots aligned with numbered references in the answer.
+        'sources': [_widget_source(source) for source in data['sources']],
+    }
+
+
 def widget_history(project_uuid, session_uuid, username):
     with transaction.atomic():
         # Read running state and history under the same lock used by the writer.
@@ -120,7 +145,7 @@ def widget_history(project_uuid, session_uuid, username):
             return widget_error(404, 'session_not_found')
         running = cache.get(_lease_key(session_uuid)) is not None
         messages = [
-            serialize_portal_chat_message(entry, project_uuid, username)
+            _widget_message(entry, project_uuid, username)
             for entry in PortalChatMessages.objects.filter(session_uuid=session_uuid, role__in=('user', 'assistant')).order_by('id')
         ]
     return Response({'messages': messages, 'running_task': running})
@@ -145,6 +170,9 @@ class WidgetReplyStream:
             self.run.release()
 
     def _events(self, visitor, params, fetch_reply):
+        started = time.monotonic()
+        first_answer_ms = None
+        outcome = 'closed'
         try:
             self.run.renew(force=True)
             yield _sse({'status': {'type': 'processing'}})
@@ -169,33 +197,50 @@ class WidgetReplyStream:
                         answer = rewrite_portal_chat_image_urls(
                             project_uuid, data['answer'], params['session_uuid'], params['message_id'], visitor.uuid,
                         )
+                        if first_answer_ms is None:
+                            first_answer_ms = round((time.monotonic() - started) * 1000)
                         yield _sse({'answer': answer})
             if result is None:
                 raise ValueError('Missing final Widget reply')
             saved, error = _save_reply(self.run, visitor, params, result)
+            outcome = error or 'saved'
             yield _sse({'error': {'code': error}} if error else {'results': saved})
             yield 'data: [DONE]\n\n'
         except WidgetRunLost:
+            outcome = 'reply_not_saved'
             yield _sse({'error': {'code': 'reply_not_saved'}})
             yield 'data: [DONE]\n\n'
         except Exception:
-            logger.warning('Widget chat upstream stream failed.')
+            outcome = 'upstream_unavailable'
             yield _sse({'error': {'code': 'upstream_unavailable'}})
             yield 'data: [DONE]\n\n'
         finally:
             self.run.release()
+            logger.log(
+                logging.INFO if outcome in ('saved', 'closed') else logging.WARNING,
+                'Widget stream finished: install=%s project=%s outcome=%s first_answer_ms=%s duration_ms=%d',
+                visitor.install.widget_id, visitor.install.project_uuid, outcome, first_answer_ms,
+                round((time.monotonic() - started) * 1000),
+            )
 
 
 def _save_reply(run, visitor, params, result):
     reply = result.get('ai_reply', result.get('answer')) if isinstance(result, dict) else None
     if not isinstance(reply, str) or not reply.strip():
         return None, 'upstream_unavailable'
+    sources = result.get('sources')
+    if not isinstance(sources, list):
+        sources = []
     try:
-        sources = result.get('sources')
-        return run.save(visitor, params['query'], params['message_id'], reply, sources if isinstance(sources, list) else []), None
+        saved = run.save(visitor, params['query'], params['message_id'], reply, sources)
     except Exception:
-        logger.warning('Widget reply was not saved.')
         return None, 'reply_not_saved'
+    return {
+        'ai_reply': saved['ai_reply'],
+        'user_message_id': saved['user_message_id'],
+        'ai_reply_message_id': saved['ai_reply_message_id'],
+        'sources': [_widget_source(source) for source in sources],
+    }, None
 
 
 def _widget_portal_is_current(visitor):
@@ -214,5 +259,9 @@ def build_widget_reply_response(run, visitor, params, fetch_reply):
         )
     result, error = _save_reply(run, visitor, params, fetch_reply())
     if error:
+        logger.warning(
+            'Widget reply failed: install=%s project=%s reason=%s',
+            visitor.install.widget_id, visitor.install.project_uuid, error,
+        )
         return widget_error(503 if error == 'reply_not_saved' else 502, error)
     return Response(result)

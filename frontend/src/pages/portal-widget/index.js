@@ -14,6 +14,10 @@ const MESSAGE_TYPE = 'seaticket-widget-v1';
 const CHAT_LIMIT = 4000;
 const SESSION_TIMEOUT_MS = 15000;
 const REPLY_TIMEOUT_MS = 6 * 60 * 1000;
+const REJECTED_SEND_CODES = [
+  'widget_session_expired', 'widget_unavailable', 'session_not_found', 'invalid_request', 'question_rejected',
+  'rate_limited', 'rate_limit_unavailable', 'quota_exceeded', 'reply_not_saved', 'chat_running',
+];
 
 function messageFor(code) {
   switch (code) {
@@ -21,14 +25,22 @@ function messageFor(code) {
     case 'question_rejected': return gettext('This question could not be accepted.');
     case 'widget_session_expired': return gettext('This chat has expired.');
     case 'widget_unavailable':
-    case 'session_not_found': return gettext('Chat is currently unavailable.');
+    case 'widget_temporarily_unavailable':
+    case 'rate_limit_unavailable': return gettext('Chat is currently unavailable.');
+    case 'session_not_found': return gettext('This chat has ended. Your next question will start a new chat.');
     case 'quota_exceeded': return gettext('Chat has reached its usage limit.');
     case 'rate_limited': return gettext('Too many requests. Try again later.');
     case 'chat_running': return gettext('Another question was already in progress. Your new question was not sent.');
     case 'reply_not_saved': return gettext('The answer could not be saved. Your question was not sent again.');
     case 'upstream_unavailable': return gettext('Unable to answer right now. Try again later.');
+    case 'still_running': return gettext('A reply is still in progress.');
+    case 'history_not_found': return gettext('No new answer was found. Your question was not sent again.');
     default: return gettext('The answer could not be confirmed. Your question was not sent again.');
   }
+}
+
+function errorCode(error) {
+  return error.name === 'AbortError' || error instanceof TypeError ? 'widget_temporarily_unavailable' : error.message;
 }
 
 async function request(url, { token, data, method = 'GET', signal } = {}) {
@@ -44,6 +56,7 @@ async function request(url, { token, data, method = 'GET', signal } = {}) {
     const fallback = {
       400: 'invalid_request', 401: 'widget_session_expired', 402: 'quota_exceeded', 403: 'widget_unavailable',
       404: 'widget_unavailable', 409: 'chat_running', 429: 'rate_limited', 502: 'upstream_unavailable',
+      503: 'widget_temporarily_unavailable', 504: 'widget_temporarily_unavailable',
     };
     throw new Error(body.error_code || fallback[response.status] || 'unconfirmed');
   }
@@ -87,13 +100,15 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
   }, [hostOrigin]);
 
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || !bootstrapUrl) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     request(bootstrapUrl, { method: 'POST', signal: controller.signal })
       .then(response => response.json())
       .then(setAccess)
-      .catch(err => setError(messageFor(err.message === 'rate_limited' ? 'rate_limited' : 'widget_unavailable')))
+      .catch(err => setError(
+        ['widget_unavailable', 'rate_limited'].includes(err.message) ? err.message : 'widget_temporarily_unavailable'
+      ))
       .finally(() => clearTimeout(timeout));
     return () => controller.abort();
   }, [bootstrapUrl, connected]);
@@ -102,32 +117,64 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
     return resolveWidgetImage(src, access?.image_url, access?.token, window.location.href);
   }, [access]);
 
-  function handleError(err) {
-    if (err.message === 'widget_session_expired') setExpired(true);
-    setError(messageFor(err.message));
+  function resetSession(draft = '') {
+    session.current = null;
+    pendingCheck.current = null;
+    setMessages([]);
+    setRecoverable(false);
+    if (draft) input.current?.setAsk([draft]);
+    else input.current?.clearInput();
+  }
+
+  function handleError(code) {
+    if (code === 'session_not_found') {
+      resetSession(input.current?.getProblem() || pendingCheck.current?.query);
+    } else if (code === 'widget_session_expired') {
+      setExpired(true);
+      setRecoverable(false);
+    }
+    setError(code);
   }
 
   async function syncHistory() {
     const { token, sessions_url: sessionsUrl } = access;
+    let unresolved;
     for (const delay of [0, 400, 1000, 2000, 3500]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       const history = await withRequestDeadline(4000, async signal => {
         const response = await request(`${sessionsUrl}${session.current}/messages/`, { token, signal });
         return response.json();
       });
+      if (!Array.isArray(history.messages) || typeof history.running_task !== 'boolean') throw new Error('unconfirmed');
       setMessages(history.messages);
-      if (history.running_task) continue;
+      if (history.running_task) {
+        unresolved = 'still_running';
+        continue;
+      }
 
       const pending = pendingCheck.current;
-      pendingCheck.current = null;
-      if (pending) {
-        const latestPair = history.messages.filter(item => item.id > pending.baseline);
-        if (latestPair.length === 2 && latestPair[0].role === 'user' && latestPair[0].content === pending.query &&
-            latestPair[1].role === 'assistant') setError('');
-      }
-      return true;
+      if (!pending) return 'idle';
+      const latestPair = history.messages.filter(item => item.id > pending.baseline);
+      if (latestPair.length === 2 && latestPair[0].role === 'user' && latestPair[0].content === pending.query &&
+          latestPair[1].role === 'assistant') return 'saved';
+      // An interrupted POST may not have acquired its lease when history was read.
+      unresolved = 'history_not_found';
     }
-    return false;
+    return unresolved;
+  }
+
+  async function recoverHistory() {
+    try {
+      const outcome = await syncHistory();
+      const confirmed = outcome === 'saved' || outcome === 'idle';
+      if (confirmed) pendingCheck.current = null;
+      setRecoverable(!confirmed);
+      setError(confirmed ? '' : outcome);
+    } catch (err) {
+      const code = errorCode(err);
+      setRecoverable(!['widget_session_expired', 'session_not_found'].includes(code));
+      handleError(code);
+    }
   }
 
   async function send({ message }, receiveReply) {
@@ -156,20 +203,15 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
       }));
     } catch (err) {
       if (err.message === 'unreadable_stream') useStreaming.current = false;
-      handleError(!posted && err.name === 'AbortError' ? new Error('upstream_unavailable') : err);
-      const definitive = ['widget_session_expired', 'widget_unavailable', 'session_not_found',
-        'invalid_request', 'question_rejected', 'rate_limited', 'quota_exceeded'];
-      if ((!posted || definitive.includes(err.message) || err.message === 'chat_running') && !input.current?.getProblem()) {
+      const code = errorCode(err);
+      handleError(code);
+      const rejected = REJECTED_SEND_CODES.includes(code);
+      if ((!posted || rejected) && !input.current?.getProblem()) {
         input.current?.setAsk([query]);
       }
-      if (posted && session.current && !definitive.includes(err.message)) {
-        pendingCheck.current = err.message === 'chat_running' ? null : { baseline, query };
-        try {
-          setRecoverable(!(await syncHistory()));
-        } catch (syncError) {
-          if (syncError.message === 'widget_session_expired') handleError(syncError);
-          else setRecoverable(true);
-        }
+      if (posted && session.current && (!rejected || code === 'chat_running')) {
+        pendingCheck.current = code === 'chat_running' ? null : { baseline, query };
+        await recoverHistory();
       }
     } finally {
       setBusy(false);
@@ -178,13 +220,11 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
   }
 
   async function checkHistory() {
-    if (operation.current) return;
+    if (operation.current || !session.current) return;
     operation.current = true;
     setBusy(true);
     try {
-      setRecoverable(!(await syncHistory()));
-    } catch (err) {
-      handleError(err);
+      await recoverHistory();
     } finally {
       operation.current = false;
       setBusy(false);
@@ -193,11 +233,7 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
 
   function newChat() {
     if (operation.current) return;
-    session.current = null;
-    pendingCheck.current = null;
-    input.current?.clearInput();
-    setMessages([]);
-    setRecoverable(false);
+    resetSession(recoverable ? input.current?.getProblem() || pendingCheck.current?.query : '');
     setError('');
     input.current?.focusInput();
   }
@@ -206,10 +242,12 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
     window.parent.postMessage({ type: MESSAGE_TYPE, action: 'close' }, hostOrigin);
   }
 
-  const notice = error && (
+  const noticeCode = bootstrapUrl ? error : 'widget_unavailable';
+  const canRestart = expired || (!access && ['widget_temporarily_unavailable', 'rate_limited'].includes(noticeCode));
+  const notice = noticeCode && (
     <div className="widget-notice" role="status">
-      {error}
-      {(expired || !access) && <button type="button" onClick={() => window.location.reload()}>{gettext('Start again')}</button>}
+      {messageFor(noticeCode)}
+      {canRestart && <button type="button" onClick={() => window.location.reload()}>{gettext('Start again')}</button>}
       {recoverable && !expired && <button type="button" onClick={checkHistory} disabled={busy}>{gettext('Check messages')}</button>}
     </div>
   );
