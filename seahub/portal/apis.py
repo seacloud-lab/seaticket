@@ -50,7 +50,7 @@ from seahub.knowledge_base.models import KnowledgeBaseViews
 from seahub.utils.decorators import require_org_context
 from seahub.portal.permissions import PortalKnowledgeBasePermission, PortalIssuePermission, PortalEmailPermission, PortalAnonymousAccessPermission, \
     can_access_portal_issue, check_portal_issue_permission, get_request_external_user, get_request_portal_customer, \
-    is_project_user, PortalAdminPermission, get_portal_tmp_upload_owner_id, _is_portal_preview_user
+    is_project_user, get_portal_tmp_upload_owner_id, _is_portal_preview_user
 from seahub.portal.models import PortalCustomer, ProjectExternalUser, PortalCustomDomain, PortalDomainAlias, get_portal_tls_ask_cache_key,\
     PORTAL_TLS_ASK_CACHE_TIMEOUT, get_preferred_portal_domain, get_service_portal_domain
 from seahub.portal.utils import PORTAL_EXTERNAL_LOGIN_CODE_TTL, PORTAL_EXTERNAL_LOGIN_SEND_COOLDOWN, PORTAL_EXTERNAL_LOGIN_VERIFY_FAIL_LIMIT, \
@@ -748,7 +748,10 @@ class PortalTeamEmailsView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, 'pagination invalid.')
 
         if start >= PORTAL_EMAILS_MAX_RECORDS:
-            return Response({'records': [], 'has_more': False})
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                'Requested email page exceeds the maximum browsing limit.',
+            )
 
         customer = get_request_portal_customer(request, str(project_uuid))
         email_connections = ProjectConnections.objects.filter(
@@ -832,7 +835,7 @@ class PortalTeamEmailsView(APIView):
 
 class PortalCustomerEmailsView(APIView):
     authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalAdminPermission,)
+    permission_classes = (IsAuthenticated,)
     throttle_classes = (UserRateThrottle,)
 
     def get(self, request, project_uuid, customer_id):
@@ -846,7 +849,18 @@ class PortalCustomerEmailsView(APIView):
             return api_error(status.HTTP_400_BAD_REQUEST, 'pagination invalid.')
 
         if start >= PORTAL_EMAILS_MAX_RECORDS:
-            return Response({'records': [], 'has_more': False})
+            return api_error(
+                status.HTTP_400_BAD_REQUEST,
+                'Requested email page exceeds the maximum browsing limit.',
+            )
+        
+        project = Projects.objects.get_project_by_uuid(project_uuid)
+        if not project:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
+        
+        if not check_project_permission(request.user.username, project.workspace.owner):
+            return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
+
 
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
         if not customer:
@@ -2685,7 +2699,7 @@ class PortalCustomersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         customers = PortalCustomer.objects.filter(project_uuid=project_uuid).order_by('name', 'id')
@@ -2709,7 +2723,7 @@ class PortalCustomersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         name = request.data.get('name')
@@ -2754,7 +2768,7 @@ class PortalCustomerView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
@@ -2800,7 +2814,7 @@ class PortalCustomerView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
@@ -2845,7 +2859,7 @@ class PortalCustomerMembersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
         if not customer:
@@ -2873,7 +2887,7 @@ class PortalCustomerMembersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
         if not customer:
@@ -2954,7 +2968,7 @@ class PortalCustomerMemberView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
         customer = PortalCustomer.objects.filter(id=customer_id, project_uuid=project_uuid).first()
         if not customer:
@@ -2984,7 +2998,7 @@ class PortalExternalInvitationsView(APIView):
             error_msg = 'Portal is not enabled.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
         
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         try:
@@ -3033,7 +3047,7 @@ class PortalExternalInvitationsView(APIView):
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
 
         username = request.user.username
-        if not check_project_admin_permission(username, project.workspace.owner):
+        if not check_project_permission(username, project.workspace.owner):
             error_msg = 'Permission denied.'
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
 
@@ -3160,7 +3174,7 @@ class PortalExternalInvitationsView(APIView):
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
 
         username = request.user.username
-        if not check_project_admin_permission(username, project.workspace.owner):
+        if not check_project_permission(username, project.workspace.owner):
             error_msg = 'Permission denied.'
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
         try:
@@ -3184,7 +3198,7 @@ class PortalExternalUsersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
         try:
             items = ProjectExternalUser.objects.list_ext_users_by_project_uuid(project_uuid)
@@ -3210,7 +3224,7 @@ class PortalExternalUsersView(APIView):
         project = Projects.objects.get_project_by_uuid(project_uuid)
         if not project:
             return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             return api_error(status.HTTP_403_FORBIDDEN, 'Permission denied.')
 
         email = request.data.get('email')
@@ -3257,7 +3271,7 @@ class PortalExternalUsersView(APIView):
             error_msg = 'Project not found.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
 
-        if not check_project_admin_permission(request.user.username, project.workspace.owner):
+        if not check_project_permission(request.user.username, project.workspace.owner):
             error_msg = 'Permission denied.'
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
 

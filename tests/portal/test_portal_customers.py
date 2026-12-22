@@ -59,6 +59,41 @@ def _mock_customer_email_queries(connection_id, threads, emails=(), *, run_rows=
 @pytest.mark.django_db
 class TestPortalCustomersView:
 
+    def test_project_member_can_create_and_list_customer(self, factory, group_project, group_project_member):
+        project, _ = group_project
+        project_uuid = str(project.uuid)
+        request = factory.post(
+            f'/api/v1/portal/{project_uuid}/customers/',
+            data={'name': 'Acme'},
+            format='json',
+        )
+        request.user = group_project_member
+
+        response = PortalCustomersView.as_view()(request, project_uuid=project_uuid)
+
+        assert response.status_code == 201
+
+        list_request = factory.get(f'/api/v1/portal/{project_uuid}/customers/')
+        list_request.user = group_project_member
+        list_response = PortalCustomersView.as_view()(list_request, project_uuid=project_uuid)
+
+        assert list_response.status_code == 200
+        assert list_response.data['customers'][0]['name'] == 'Acme'
+
+    def test_non_member_cannot_create_customer(self, factory, group_project, auth_user):
+        project, _ = group_project
+        project_uuid = str(project.uuid)
+        request = factory.post(
+            f'/api/v1/portal/{project_uuid}/customers/',
+            data={'name': 'Acme'},
+            format='json',
+        )
+        request.user = auth_user
+
+        response = PortalCustomersView.as_view()(request, project_uuid=project_uuid)
+
+        assert response.status_code == 403
+
     def test_create_and_list_customer(self, factory, project_creator, real_project):
         project_uuid = str(real_project.uuid)
         created_at = datetime(2026, 9, 15, 1, 2, 3, tzinfo=timezone.utc)
@@ -1353,8 +1388,8 @@ class TestPortalCustomerIssueAccess:
         with patch('seahub.portal.apis.SeaDBAPI') as seadb_api:
             response = PortalTeamEmailsView.as_view()(request, project_uuid=str(real_project.uuid))
 
-        assert response.status_code == 200
-        assert response.data == {'records': [], 'has_more': False}
+        assert response.status_code == 400
+        assert response.data['error_msg'] == 'Requested email page exceeds the maximum browsing limit.'
         seadb_api.assert_not_called()
 
     @pytest.mark.parametrize('run_status, run_query_error, expected_status', [
@@ -1525,8 +1560,8 @@ class TestPortalCustomerIssueAccess:
                 request, project_uuid=str(real_project.uuid), customer_id=customer.id,
             )
 
-        assert response.status_code == 200
-        assert response.data == {'records': [], 'has_more': False}
+        assert response.status_code == 400
+        assert response.data['error_msg'] == 'Requested email page exceeds the maximum browsing limit.'
         seadb_api.assert_not_called()
 
     def test_customer_email_list_rejects_non_admin(self, factory, real_project):
@@ -1535,6 +1570,20 @@ class TestPortalCustomerIssueAccess:
         request = factory.get(f'/api/v1/portal/{real_project.uuid}/customers/{customer.id}/emails/')
         request.user = _external_request_user()
         _set_external_session(request, real_project.uuid, member.username)
+
+        with patch('seahub.portal.apis.SeaDBAPI') as seadb_api:
+            response = PortalCustomerEmailsView.as_view()(
+                request, project_uuid=str(real_project.uuid), customer_id=customer.id,
+            )
+
+        assert response.status_code == 403
+        seadb_api.assert_not_called()
+
+    def test_customer_email_list_rejects_authenticated_non_project_member(
+            self, factory, auth_user, real_project):
+        customer = PortalCustomer.objects.create(project_uuid=str(real_project.uuid), name='Acme')
+        request = factory.get(f'/api/v1/portal/{real_project.uuid}/customers/{customer.id}/emails/')
+        request.user = auth_user
 
         with patch('seahub.portal.apis.SeaDBAPI') as seadb_api:
             response = PortalCustomerEmailsView.as_view()(
