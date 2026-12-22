@@ -6,6 +6,8 @@ import re
 import pytest
 from rest_framework.test import APIRequestFactory
 
+from seahub.group.models import GroupUser
+from seahub.organizations.models import OrgGroup
 from seahub.project.models import Projects, Workspaces
 
 
@@ -86,4 +88,35 @@ def no_org_user():
         is_authenticated=True,
         is_active=True,
         org=None
+    )
+
+
+@pytest.fixture
+def group_project(db):
+    owner = f'owner_{uuid4().hex[:6]}@example.com'
+    member = f'member_{uuid4().hex[:6]}@example.com'
+    group = OrgGroup.objects.create_org_group(1, f'group-{uuid4().hex[:6]}', owner)
+    GroupUser.objects.group_add_member(group.group_id, member)
+    workspace = Workspaces.objects.create(owner=f'{group.group_id}@seafile_group', org_id=1)
+    project = Projects.objects.create_project(
+        username=owner,
+        workspace=workspace,
+        name=f'proj-{uuid4().hex[:6]}',
+    )
+    project.settings = json.dumps({'portal': {'enable_portal': True}})
+    project.save(update_fields=['settings'])
+    return project, member
+
+
+@pytest.fixture
+def group_project_member(group_project):
+    _, username = group_project
+    return SimpleNamespace(
+        id=4,
+        pk=4,
+        username=username,
+        is_authenticated=True,
+        is_active=True,
+        org=SimpleNamespace(org_id=1),
+        permissions=SimpleNamespace(can_add_project=lambda: True),
     )
