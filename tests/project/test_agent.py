@@ -88,7 +88,7 @@ def test_calculate_suggestions_status(statuses, expected):
 @pytest.mark.parametrize(
     'summary_row, expected',
     [
-        ({'num_of_runs': 0, 'incomplete_runs': 0, 'open_suggestion_runs': 0, 'resolved_runs': 0}, ''),
+        ({'num_of_runs': 0, 'incomplete_runs': 0, 'open_suggestion_runs': 0, 'resolved_runs': 0}, 'processed'),
         ({'num_of_runs': 1, 'incomplete_runs': 1, 'open_suggestion_runs': 1, 'resolved_runs': 0}, ''),
         ({'num_of_runs': 1, 'incomplete_runs': 0, 'open_suggestion_runs': 1, 'resolved_runs': 0}, ''),
         ({'num_of_runs': 1, 'incomplete_runs': 1, 'open_suggestion_runs': 0, 'resolved_runs': 1}, ''),
@@ -346,7 +346,7 @@ def test_query_run_status_counts_buckets_incomplete_runs_first():
     }
 
 
-def test_portal_email_processing_status_matches_agent_log_rule(limited_seadb):
+def test_portal_email_processing_status_matches_agent_log_rule_when_runs_exist(limited_seadb):
     api, connection = limited_seadb
     runs_table = SchemaTables.AGENT_RUNS.table_name()
     actions_table = SchemaTables.AGENT_ACTIONS.table_name()
@@ -362,7 +362,7 @@ def test_portal_email_processing_status_matches_agent_log_rule(limited_seadb):
             (3, '2_10', 'email', 'completed', 'pending'),
             (4, '2_11', 'email', 'completed', 'none'),
             (5, '2_12', 'email', 'failed', 'pending'),
-            (6, '2_13', 'github_issue', 'completed', 'resolved'),
+            (6, '2_13', 'github_issue', 'running', 'none'),
             (7, '2_12', 'email', 'completed', 'resolved'),
             (8, '2_11', 'email', 'failed', 'none'),
             (9, '3_9', 'email', 'completed', 'none'),
@@ -384,8 +384,8 @@ def test_portal_email_processing_status_matches_agent_log_rule(limited_seadb):
         '2_10': 'unprocessed',
         '2_11': 'processed',
         '2_12': 'unprocessed',
-        '2_13': 'unprocessed',
-        '2_14': 'unprocessed',
+        '2_13': 'processed',
+        '2_14': 'processed',
     }
     assert api.query_rows.call_count == 3
     failed_run_query = api.query_rows.call_args_list[1]
@@ -402,7 +402,7 @@ def test_portal_email_processing_status_queries_1000_emails_in_one_batch():
 
     statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
 
-    assert statuses == dict.fromkeys(source_ids, 'unprocessed')
+    assert statuses == dict.fromkeys(source_ids, 'processed')
     api.query_rows.assert_called_once()
     owner_filter = '(`owner_source_id` = ? AND `owner_source_type` = ?)'
     assert ' OR '.join([owner_filter] * 1000) in api.query_rows.call_args.args[1]
@@ -429,7 +429,7 @@ def test_portal_email_processing_status_keeps_successful_batches_on_timeout():
     statuses = get_portal_email_processing_statuses(api, 'project-1', source_ids)
 
     assert [statuses[source_id] for source_id in source_ids] == (
-        ['processed'] + ['unprocessed'] * 999 + ['unavailable'] * 1000 + ['processed']
+        ['processed'] * 1000 + ['unavailable'] * 1000 + ['processed']
     )
     assert [call.kwargs['params'] for call in api.query_rows.call_args_list] == [
         [param for source_id in batch for param in (source_id, 'email')]

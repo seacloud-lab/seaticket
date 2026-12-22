@@ -1152,10 +1152,10 @@ class TestPortalCustomerIssueAccess:
         assert 'ticket.`due_date` AS' not in sql
 
     @pytest.mark.parametrize('run_status, suggestions_status, run_query_error, expected_statuses', [
-        ('completed', 'none', None, ['unprocessed', 'processed']),
-        ('completed', 'pending', None, ['unprocessed', 'unprocessed']),
-        ('failed', 'failed', None, ['unprocessed', 'processed']),
-        (None, 'none', None, ['unprocessed', 'unprocessed']),
+        ('completed', 'none', None, ['processed', 'processed']),
+        ('completed', 'pending', None, ['processed', 'unprocessed']),
+        ('failed', 'failed', None, ['processed', 'processed']),
+        (None, 'none', None, ['processed', 'processed']),
         pytest.param(
             None, 'none', ConnectionError('no such table: agent_runs'),
             ['unavailable', 'unavailable'], id='missing-run-table',
@@ -1394,7 +1394,7 @@ class TestPortalCustomerIssueAccess:
 
     @pytest.mark.parametrize('run_status, run_query_error, expected_status', [
         ('completed', None, 'processed'),
-        (None, None, 'unprocessed'),
+        (None, None, 'processed'),
         pytest.param(None, ReadTimeout('Run query timed out'), 'unavailable', id='run-query-timeout'),
     ])
     def test_admin_can_list_emails_for_customer(

@@ -496,11 +496,11 @@ def refresh_run_suggestions_status_safely(seadb_api, project_uuid, run_id):
 def _calculate_log_status(summary_row):
     """Derive the log badge status from the aggregate counters of one summary row.
 
-    Returns '' (no badge) while any run is incomplete or still has open
-    suggestions, and 'processed' once all runs finished without open suggestions.
+    Returns 'processed' if there are no runs or all runs finished without open
+    suggestions, and '' (no badge) otherwise.
     """
     if not summary_row.get('num_of_runs'):
-        return ''
+        return LOG_STATUS_PROCESSED
     if summary_row.get('incomplete_runs'):
         return ''
     if summary_row.get('open_suggestion_runs'):
@@ -527,7 +527,7 @@ def _build_agent_logs(summary_rows, status_counts):
 
 
 def get_portal_email_processing_statuses(seadb_api, project_uuid, source_ids):
-    """Match the agent log badge: every run settled and no open suggestion."""
+    """Treat emails without runs as processed; otherwise match the agent log badge."""
     statuses = dict.fromkeys(source_ids, LOG_STATUS_UNPROCESSED)
     source_type = ConnectionType.EMAIL.value
     batch_size = 1000
