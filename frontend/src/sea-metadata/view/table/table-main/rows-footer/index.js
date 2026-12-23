@@ -5,6 +5,7 @@ import { gettext } from '@/constants';
 import { Z_INDEX } from '@/constants/zIndexes';
 import { addClassName, removeClassName } from '@/utils/dom';
 import { SEQUENCE_COLUMN_WIDTH, CANVAS_RIGHT_INTERVAL } from '../../../../constants';
+import { getFrozenColumns } from '../../../../utils/column/common';
 import RowMetrics from '../../utils/row-metrics';
 import { getRowsFromSelectedRange } from '../../utils/selected-cell-utils';
 
@@ -84,9 +85,9 @@ class RowsFooter extends React.Component {
     return summaries;
   };
 
-  getSummaryItems = () => {
-    const { columns, hasMore, isLoadingMore } = this.props;
-    const displayColumns = isLoadingMore || hasMore ? columns.slice(1, columns.length) : columns;
+  getSummaryItems = (frozenColumns) => {
+    const { columns } = this.props;
+    const displayColumns = columns.slice(frozenColumns.length, columns.length);
     let totalWidth = SEQUENCE_COLUMN_WIDTH;
     let summaryItems = Array.isArray(displayColumns) && displayColumns.map((column, columnIndex) => {
       let summaryItem;
@@ -123,8 +124,10 @@ class RowsFooter extends React.Component {
 
   render() {
     const { hasMore, isLoadingMore, isSearchView, columns, groupOffsetLeft } = this.props;
-    let { summaryItems, totalWidth } = this.getSummaryItems();
-    const rowWidth = (isLoadingMore || hasMore ? SEQUENCE_COLUMN_WIDTH + columns[0].width : SEQUENCE_COLUMN_WIDTH) + groupOffsetLeft;
+    const frozenColumns = getFrozenColumns(columns);
+    let { summaryItems, totalWidth } = this.getSummaryItems(frozenColumns);
+    const frozenColumnsWidth = frozenColumns.reduce((totalWidth, column) => totalWidth + column.width, 0);
+    const rowWidth = (SEQUENCE_COLUMN_WIDTH + frozenColumnsWidth) + groupOffsetLeft;
 
     return (
       <div className="sea-metadata-table-footer" style={{ zIndex: Z_INDEX.GRID_FOOTER }} ref={ref => this.ref = ref}>
