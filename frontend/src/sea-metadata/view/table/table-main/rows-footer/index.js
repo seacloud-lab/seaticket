@@ -87,7 +87,7 @@ class RowsFooter extends React.Component {
 
   getSummaryItems = (frozenColumns) => {
     const { columns } = this.props;
-    const displayColumns = columns.slice(frozenColumns.length + 1, columns.length);
+    const displayColumns = columns.slice(frozenColumns.length, columns.length);
     let totalWidth = SEQUENCE_COLUMN_WIDTH;
     let summaryItems = Array.isArray(displayColumns) && displayColumns.map((column, columnIndex) => {
       let summaryItem;
