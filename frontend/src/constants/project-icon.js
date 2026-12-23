@@ -1,16 +1,16 @@
 export const DEFAULT_PROJECT_ICON = 'haiwen-hash-fill';
 
 export const PROJECT_ICON_LIST = [
-  'haiwen-hash-fill', 'haiwen-list-checks-fill', 'haiwen-bug-fill', 'haiwen-pencil-ruler-fill', 'haiwen-film-fill',
-  'haiwen-presentation-chart-fill', 'haiwen-chart-trend-fill', 'haiwen-cube-fill', 'haiwen-house-money-fill', 'haiwen-book-ledger-fill',
-  'haiwen-currency-dollar-fill', 'haiwen-list-bullets-fill', 'haiwen-support-fill',
+  'haiwen-alarm-fill', 'haiwen-book-bookmark-fill', 'haiwen-book-ledger-fill', 'haiwen-bug-fill', 'haiwen-calendar-check-fill',
+  'haiwen-calendar-dots-fill', 'haiwen-chart-trend-fill', 'haiwen-cooperation-fill', 'haiwen-cube-fill', 'haiwen-currency-dollar-fill',
+  'haiwen-device-fill', 'haiwen-film-fill', 'haiwen-flask-fill',
 
-  'haiwen-user-list-fill', 'haiwen-grid-menu', 'haiwen-store-fill', 'haiwen-calendar-check-fill', 'haiwen-calendar-dots-fill',
-  'haiwen-cooperation-fill', 'haiwen-folder-user-fill', 'haiwen-book-bookmark-fill', 'haiwen-device-fill', 'haiwen-alarm-fill',
-  'haiwen-notebook-fill', 'haiwen-megaphone-fill', 'haiwen-flask-fill',
+  'haiwen-folder-user-fill', 'haiwen-grid-menu', 'haiwen-hash-fill', 'haiwen-house-money-fill', 'haiwen-list-bullets-fill',
+  'haiwen-list-checks-fill', 'haiwen-megaphone-fill', 'haiwen-notebook-fill', 'haiwen-pencil-ruler-fill', 'haiwen-phone-chat-fill',
+  'haiwen-presentation-chart-fill', 'haiwen-store-fill', 'haiwen-support-fill',
 
-  'haiwen-team-chat-fill', 'haiwen-phone-chat-fill', 'haiwen-chart-bar-fill', 'haiwen-chart-donut-fill', 'haiwen-cloud-fill',
-  'haiwen-code-fill', 'haiwen-compass-fill', 'haiwen-map-pin-line-fill', 'haiwen-shield-check-fill', 'haiwen-head-circuit-fill',
+  'haiwen-team-chat-fill', 'haiwen-user-list-fill', 'haiwen-users-three-fill', 'haiwen-chart-bar-fill', 'haiwen-chart-donut-fill',
+  'haiwen-cloud-fill', 'haiwen-code-fill', 'haiwen-map-pin-line-fill', 'haiwen-shield-check-fill', 'haiwen-head-circuit-fill',
   'haiwen-database-fill', 'haiwen-atom-fill', 'haiwen-globe-hemisphere-east-fill',
 ];
 

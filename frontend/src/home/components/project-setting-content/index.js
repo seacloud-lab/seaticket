@@ -127,7 +127,7 @@ class ProjectSettingContent extends React.Component {
       ? `rgba(${red}, ${green}, ${blue}, 0.1)`
       : bgColor;
     const pinnedIcon = this.getPinnedIcon(icon) || this.state.pinnedIcon;
-    const iconList = pinnedIcon ? [pinnedIcon, ...PROJECT_ICON_LIST] : PROJECT_ICON_LIST;
+    const iconList = !pinnedIcon || PROJECT_ICON_LIST.includes(pinnedIcon) ? PROJECT_ICON_LIST : [...PROJECT_ICON_LIST.slice(0, -1), pinnedIcon];
     return (
       <div className="project-setting-content-icon-section">
         <div className="project-setting-content-icon-header">
