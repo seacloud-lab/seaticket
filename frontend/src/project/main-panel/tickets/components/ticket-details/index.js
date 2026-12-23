@@ -627,6 +627,7 @@ const TicketDetails = forwardRef(({
             </>
           )}
           <LinkSettings
+            ticketType={ticketType}
             value={isTicket ? linked_connection_records : [linked_ticket]}
             linkedRecords={linkedRecords}
           />
