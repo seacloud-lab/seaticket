@@ -1,6 +1,6 @@
 export const DEFAULT_PROJECT_ICON = 'haiwen-hash-fill';
 
-const PROJECT_COMMON_ICONS = [
+export const PROJECT_ICON_LIST = [
   'haiwen-hash-fill', 'haiwen-list-checks-fill', 'haiwen-bug-fill', 'haiwen-pencil-ruler-fill', 'haiwen-film-fill',
   'haiwen-presentation-chart-fill', 'haiwen-chart-trend-fill', 'haiwen-cube-fill', 'haiwen-house-money-fill', 'haiwen-book-ledger-fill',
   'haiwen-currency-dollar-fill', 'haiwen-list-bullets-fill', 'haiwen-support-fill',
@@ -9,13 +9,7 @@ const PROJECT_COMMON_ICONS = [
   'haiwen-cooperation-fill', 'haiwen-folder-user-fill', 'haiwen-book-bookmark-fill', 'haiwen-device-fill', 'haiwen-alarm-fill',
   'haiwen-notebook-fill', 'haiwen-megaphone-fill', 'haiwen-flask-fill',
 
-  'haiwen-team-chat-fill', 'haiwen-user-list-fill', 'haiwen-users-three-fill',
-];
-
-export const PROJECT_ICON_LIST = [
-  ...PROJECT_COMMON_ICONS,
-
-  'haiwen-chart-bar-fill', 'haiwen-chart-donut-fill',
+  'haiwen-team-chat-fill', 'haiwen-phone-chat-fill', 'haiwen-users-three-fill', 'haiwen-chart-bar-fill', 'haiwen-chart-donut-fill',
   'haiwen-cloud-fill', 'haiwen-code-fill', 'haiwen-map-pin-line-fill', 'haiwen-shield-check-fill', 'haiwen-head-circuit-fill',
   'haiwen-database-fill', 'haiwen-atom-fill', 'haiwen-globe-hemisphere-east-fill',
 ];
@@ -24,7 +18,7 @@ export const PROJECT_ICON_CATEGORIES = [
   {
     id: 'common',
     name: 'Common Icons',
-    icons: PROJECT_COMMON_ICONS,
+    icons: PROJECT_ICON_LIST,
   },
   {
     id: 'system-devices',
