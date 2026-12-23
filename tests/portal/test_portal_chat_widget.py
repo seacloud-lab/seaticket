@@ -399,6 +399,43 @@ def test_stream_returns_deltas_before_commit_and_preserves_final_links(widget):
 
 
 @pytest.mark.parametrize('stream', [False, True])
+def test_upstream_failure_leaves_history_empty_and_allows_retry(widget, stream):
+    session, headers = create_session(widget)
+    success = widget.upstream.return_value
+    if stream:
+        _stream(
+            widget.upstream,
+            b'data: {"answer":"An unfinished reply"}',
+            b'data: [ERROR: upstream_unavailable]',
+            b'data: [DONE]',
+        )
+    else:
+        widget.upstream.side_effect = RuntimeError('model failed')
+
+    response = send(widget, session, headers, stream=stream)
+    if stream:
+        chunks = iter(response.streaming_content)
+        assert json.loads(next(chunks).removeprefix(b'data: ')) == {'status': {'type': 'processing'}}
+        assert json.loads(next(chunks).removeprefix(b'data: ')) == {'answer': 'An unfinished reply'}
+        assert widget.upstream.call_args.args[0]['stream_error_events'] is True
+        assert json.loads(next(chunks).removeprefix(b'data: ')) == {'error': {'code': 'upstream_unavailable'}}
+        # A client can retry as soon as it reads the error, before the stream closes.
+        assert history(widget, session, headers).json() == {'messages': [], 'running_task': False}
+        assert list(chunks) == [b'data: [DONE]\n\n']
+    else:
+        assert response.status_code == 502
+        assert response.json() == {'error_code': 'upstream_unavailable'}
+        assert history(widget, session, headers).json() == {'messages': [], 'running_task': False}
+
+    widget.upstream.side_effect = None
+    widget.upstream.return_value = success
+    retry = send(widget, session, headers)
+    assert retry.status_code == 200, retry.content
+    assert retry.json()['ai_reply_message_id']
+    assert len(history(widget, session, headers).json()['messages']) == 2
+
+
+@pytest.mark.parametrize('stream', [False, True])
 def test_second_write_failure_rolls_back_without_success(widget, monkeypatch, stream):
     session, headers = create_session(widget)
     if stream:

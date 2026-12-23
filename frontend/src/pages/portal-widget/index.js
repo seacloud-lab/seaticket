@@ -14,9 +14,9 @@ const MESSAGE_TYPE = 'seaticket-widget-v1';
 const CHAT_LIMIT = 4000;
 const SESSION_TIMEOUT_MS = 15000;
 const REPLY_TIMEOUT_MS = 6 * 60 * 1000;
-const REJECTED_SEND_CODES = [
+const CONFIRMED_UNSAVED_CODES = [
   'widget_session_expired', 'widget_unavailable', 'session_not_found', 'invalid_request', 'question_rejected',
-  'rate_limited', 'rate_limit_unavailable', 'quota_exceeded', 'reply_not_saved', 'chat_running',
+  'rate_limited', 'rate_limit_unavailable', 'quota_exceeded', 'reply_not_saved', 'chat_running', 'upstream_unavailable',
 ];
 
 function messageFor(code) {
@@ -55,8 +55,8 @@ async function request(url, { token, data, method = 'GET', signal } = {}) {
     const body = await response.json().catch(() => ({}));
     const fallback = {
       400: 'invalid_request', 401: 'widget_session_expired', 402: 'quota_exceeded', 403: 'widget_unavailable',
-      404: 'widget_unavailable', 409: 'chat_running', 429: 'rate_limited', 502: 'upstream_unavailable',
-      503: 'widget_temporarily_unavailable', 504: 'widget_temporarily_unavailable',
+      404: 'widget_unavailable', 409: 'chat_running', 429: 'rate_limited',
+      502: 'widget_temporarily_unavailable', 503: 'widget_temporarily_unavailable', 504: 'widget_temporarily_unavailable',
     };
     throw new Error(body.error_code || fallback[response.status] || 'unconfirmed');
   }
@@ -205,12 +205,10 @@ function Widget({ hostOrigin, bootstrapUrl, portalName }) {
       if (err.message === 'unreadable_stream') useStreaming.current = false;
       const code = errorCode(err);
       handleError(code);
-      const rejected = REJECTED_SEND_CODES.includes(code);
-      if ((!posted || rejected) && !input.current?.getProblem()) {
-        input.current?.setAsk([query]);
-      }
-      if (posted && session.current && (!rejected || code === 'chat_running')) {
-        pendingCheck.current = code === 'chat_running' ? null : { baseline, query };
+      if (!posted || CONFIRMED_UNSAVED_CODES.includes(code)) {
+        if (!input.current?.getProblem()) input.current?.setAsk([query]);
+      } else if (session.current) {
+        pendingCheck.current = { baseline, query };
         await recoverHistory();
       }
     } finally {

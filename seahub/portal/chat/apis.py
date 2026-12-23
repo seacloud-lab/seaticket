@@ -771,6 +771,8 @@ class PortalChatView(WidgetChatAuthenticationMixin, APIView):
             'stream': stream,
         }
         if widget:
+            if stream:
+                params['stream_error_events'] = True
             return build_widget_reply_response(widget_run, request.auth, params, partial(get_ai_reply, params))
 
         if clear_context:

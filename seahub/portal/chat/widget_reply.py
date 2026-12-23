@@ -204,16 +204,12 @@ class WidgetReplyStream:
                 raise ValueError('Missing final Widget reply')
             saved, error = _save_reply(self.run, visitor, params, result)
             outcome = error or 'saved'
-            yield _sse({'error': {'code': error}} if error else {'results': saved})
-            yield 'data: [DONE]\n\n'
         except WidgetRunLost:
-            outcome = 'reply_not_saved'
-            yield _sse({'error': {'code': 'reply_not_saved'}})
-            yield 'data: [DONE]\n\n'
+            saved, error = None, 'reply_not_saved'
+            outcome = error
         except Exception:
-            outcome = 'upstream_unavailable'
-            yield _sse({'error': {'code': 'upstream_unavailable'}})
-            yield 'data: [DONE]\n\n'
+            saved, error = None, 'upstream_unavailable'
+            outcome = error
         finally:
             self.run.release()
             logger.log(
@@ -222,6 +218,9 @@ class WidgetReplyStream:
                 visitor.install.widget_id, visitor.install.project_uuid, outcome, first_answer_ms,
                 round((time.monotonic() - started) * 1000),
             )
+
+        yield _sse({'error': {'code': error}} if error else {'results': saved})
+        yield 'data: [DONE]\n\n'
 
 
 def _save_reply(run, visitor, params, result):

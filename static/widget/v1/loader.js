@@ -121,5 +121,6 @@
     else if (ready) post('focus');
   });
   shadow.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
-  document.body.append(launcher);
+  if (document.body) document.body.append(launcher);
+  else document.addEventListener('DOMContentLoaded', () => document.body.append(launcher), { once: true });
 })();
