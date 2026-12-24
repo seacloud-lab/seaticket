@@ -13,6 +13,7 @@ import { ticketsAPI } from '@/project/api';
 import { EVENT_BUS_TYPE } from '@/project/constants';
 import { useData, useTags, useMetadata, usePortalIssuesMetadata } from '@/project/hooks';
 import { useTicketTaskCreated } from '@/project/hooks/ticket-task-created';
+import PortalIssueLinkSettings from '@/project/main-panel/portal-issues/components/link-settings';
 import { PORTAL_ISSUE_TABLE_NAME } from '@/project/main-panel/portal-issues/constants';
 import TagsSettings from '@/project/main-panel/tags/tags-settings';
 import { useCollaborators } from '@/sea-metadata';
@@ -626,11 +627,17 @@ const TicketDetails = forwardRef(({
               />
             </>
           )}
-          <LinkSettings
-            ticketType={ticketType}
-            value={isTicket ? linked_connection_records : [linked_ticket]}
-            linkedRecords={linkedRecords}
-          />
+          {isTicket ? (
+            <LinkSettings
+              value={linked_connection_records}
+              linkedRecords={linkedRecords}
+            />
+          ) : (
+            <PortalIssueLinkSettings
+              linkedTicket={linked_ticket}
+              linkedRecords={linkedRecords}
+            />
+          )}
           {showCustomer && (
             <CustomerSettings
               id="customer-editor-popover"

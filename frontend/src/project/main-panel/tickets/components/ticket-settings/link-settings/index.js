@@ -13,7 +13,7 @@ import './index.css';
 
 const { projectUuid } = window.app.pageOptions;
 
-const LinkSettings = ({ value, className = 'mb-4', linkedRecords, ticketType }) => {
+const LinkSettings = ({ value, className = 'mb-4', linkedRecords }) => {
 
   const { connections } = useConnections();
   const [isShowDetailsDialog, setIsShowDetailsDialog] = useState(false);
@@ -100,9 +100,7 @@ const LinkSettings = ({ value, className = 'mb-4', linkedRecords, ticketType }) 
 
   return (
     <div className={classnames('seaqa-settings-item', className)}>
-      <CustomizeLabel icon="link">
-        {ticketType === PORTAL_ISSUE_TYPE ? gettext('Linked ticket') : gettext('Linked records')}
-      </CustomizeLabel>
+      <CustomizeLabel icon="link">{gettext('Linked records')}</CustomizeLabel>
       <div className="link-settings-content">
         {validValue.map(({ key, title, type, state }) => (
           <div className="link-item" key={key} onClick={() => handleExpand(key)}>
