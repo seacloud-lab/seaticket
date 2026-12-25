@@ -32,6 +32,7 @@ const ExternalLinkSettings = () => {
   }, []);
 
   const handleSave = useCallback((responder) => {
+    const saveSequence = ++saveSequenceRef.current;
     const trimmedUrl = urlRef.current.trim();
     const safeUrl = trimmedUrl ? normalizePortalExternalLinkUrl(trimmedUrl) : '';
     if (trimmedUrl && !safeUrl) {
@@ -43,7 +44,6 @@ const ExternalLinkSettings = () => {
       responder();
       return;
     }
-    const saveSequence = ++saveSequenceRef.current;
     requestedUrlRef.current = safeUrl;
     const draftVersion = draftVersionRef.current;
     updateSettings({ portal_external_link: safeUrl }, ({ error } = {}) => {
@@ -55,11 +55,13 @@ const ExternalLinkSettings = () => {
         responder({ error });
         return;
       }
+      if (requestedUrlRef.current === safeUrl) {
+        requestedUrlRef.current = savedUrlRef.current;
+      }
       if (saveSequence !== saveSequenceRef.current) {
         responder({ error });
         return;
       }
-      requestedUrlRef.current = savedUrlRef.current;
       const currentSafeUrl = getNormalizedUrl(urlRef.current);
       const hasDraftChanged = draftVersionRef.current !== draftVersion;
       if (currentSafeUrl === safeUrl) {
