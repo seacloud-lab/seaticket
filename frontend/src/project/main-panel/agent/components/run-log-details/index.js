@@ -87,7 +87,7 @@ const RunLogDetails = ({
     showLogs();
   }, [showLogs]);
 
-  const handleRegenerateApplied = useCallback((runId, { instruction, regeneration_report, suggestions, removed_suggestion_ids } = {}) => {
+  const handleRegenerateApplied = useCallback((runId, { instruction, regeneration_report, suggestions, removed_suggestion_ids, phase_outputs } = {}) => {
     const requestOwner = { owner_source_id, owner_source_type };
     const matchesCurrentOwner = () => {
       const currentOwner = ownerSourceRef.current;
@@ -106,6 +106,7 @@ const RunLogDetails = ({
       regeneration_report,
       suggestions,
       removed_suggestion_ids,
+      phase_outputs,
     }).then(result => {
       const materialized = result.data;
       if (!isCurrentRequest()) return materialized;
