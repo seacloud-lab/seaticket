@@ -13,6 +13,7 @@ import './index.css';
 const ExternalLinkSettings = () => {
   const { settings, updateSettings } = usePortalSettings();
   const savedUrlRef = useRef(normalizePortalExternalLinkUrl(settings.portal_external_link));
+  const requestedUrlRef = useRef(savedUrlRef.current);
   const [url, setUrl] = useState(savedUrlRef.current);
   const urlRef = useRef(url);
   const draftVersionRef = useRef(0);
@@ -29,17 +30,25 @@ const ExternalLinkSettings = () => {
       responder({ error: getInputCheckError(gettext('Please enter a valid URL.')) });
       return;
     }
-    if (safeUrl === savedUrlRef.current) {
+    if (safeUrl === requestedUrlRef.current) {
       updateUrl(safeUrl);
       responder();
       return;
     }
+    requestedUrlRef.current = safeUrl;
     const draftVersion = draftVersionRef.current;
     updateSettings({ portal_external_link: safeUrl }, ({ error } = {}) => {
       if (!error) {
         savedUrlRef.current = safeUrl;
         if (draftVersionRef.current === draftVersion) {
           updateUrl(safeUrl);
+        }
+      } else {
+        if (requestedUrlRef.current === safeUrl) {
+          requestedUrlRef.current = savedUrlRef.current;
+        }
+        if (draftVersionRef.current === draftVersion) {
+          updateUrl(savedUrlRef.current);
         }
       }
       responder({ error });
@@ -55,7 +64,7 @@ const ExternalLinkSettings = () => {
   const handleBlur = useCallback((callback) => {
     const trimmedUrl = urlRef.current.trim();
     const safeUrl = trimmedUrl ? normalizePortalExternalLinkUrl(trimmedUrl) : '';
-    if ((trimmedUrl && !safeUrl) || safeUrl !== savedUrlRef.current) {
+    if ((trimmedUrl && !safeUrl) || safeUrl !== requestedUrlRef.current) {
       callback();
       return;
     }

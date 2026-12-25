@@ -1194,6 +1194,9 @@ class TestPortalSettingsView:
         'ftp://example.com',
         '/relative',
         'https://',
+        'https://:443',
+        'https://example.com:99999',
+        'https://example.com:abc',
         'https://example.com/a b',
         'https://example.com/' + 'a' * 2000,
     ])
@@ -1208,6 +1211,26 @@ class TestPortalSettingsView:
         resp = PortalSettingsView.as_view()(request, project_uuid=str(real_project.uuid))
 
         assert resp.status_code == 400
+
+    def test_post_invalid_portal_external_link_preserves_existing_config(self, factory, project_creator, real_project):
+        project = real_project
+        settings_dict = json.loads(project.settings) if project.settings else {}
+        settings_dict.setdefault('portal', {})['portal_external_link'] = 'https://example.com/help'
+        project.settings = json.dumps(settings_dict)
+        project.save(update_fields=['settings'])
+
+        request = factory.post(
+            f"/api/v1/portal/{project.uuid}/settings/",
+            data={'portal_external_link': 'https://example.com:99999'},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 400
+        project.refresh_from_db()
+        assert json.loads(project.settings)['portal']['portal_external_link'] == 'https://example.com/help'
 
     def test_get_normalizes_invalid_portal_external_link(self, factory, project_creator, real_project):
         project = real_project

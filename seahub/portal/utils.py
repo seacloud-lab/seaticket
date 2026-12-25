@@ -201,8 +201,13 @@ def _prepare_portal_external_link(raw_link):
         url = 'https://' + url
     if len(url) > PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH or any(ch.isspace() or ord(ch) < 32 for ch in url):
         raise ValueError('portal_external_link invalid.')
-    parsed = urlparse(url)
-    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        parsed.port
+    except ValueError:
+        raise ValueError('portal_external_link invalid.')
+    if parsed.scheme not in ('http', 'https') or not hostname:
         raise ValueError('portal_external_link invalid.')
     return url
 
