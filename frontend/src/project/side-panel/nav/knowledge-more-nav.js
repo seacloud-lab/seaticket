@@ -40,11 +40,11 @@ const KnowledgeMoreNav = ({ activeBar, onClick }) => {
           modifiers={[{ name: 'preventOverflow', options: { boundary: document.body } }]}
         >
           <CustomizeDropdownItem onClick={handleImportClick}>
-            <CustomizeDropdownItemIcon symbol={'import-xlsx'} />
+            <CustomizeDropdownItemIcon symbol="import-xlsx" />
             <CustomizeDropdownItemText>{window.gettext('Import records from XLSX')}</CustomizeDropdownItemText>
           </CustomizeDropdownItem>
           <CustomizeDropdownItem onClick={handleTrashClick}>
-            <CustomizeDropdownItemIcon symbol={'trash'} />
+            <CustomizeDropdownItemIcon symbol="delete" />
             <CustomizeDropdownItemText>{BAR_TYPE_CONFIG[BAR_TYPE.KNOWLEDGE_TRASH].name}</CustomizeDropdownItemText>
           </CustomizeDropdownItem>
         </CustomizeDropdownMenu>

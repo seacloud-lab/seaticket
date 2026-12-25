@@ -110,7 +110,7 @@ export const BAR_TYPE_CONFIG = {
   [BAR_TYPE.KNOWLEDGE_TRASH]: {
     key: BAR_TYPE.KNOWLEDGE_TRASH,
     name: gettext('Trash'),
-    icon: 'trash',
+    icon: 'delete',
   },
   [BAR_TYPE.TICKET]: {
     key: BAR_TYPE.TICKET,
