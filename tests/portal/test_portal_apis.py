@@ -1135,6 +1135,95 @@ class TestPortalSettingsView:
         assert resp.status_code == 200
         delete_mock.assert_called_once_with(str(project.uuid), 'portal/background-image')
 
+    def test_get_returns_default_portal_external_link(self, factory, project_creator, real_project):
+        request = factory.get(f"/api/v1/portal/{real_project.uuid}/settings/")
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(real_project.uuid))
+
+        assert resp.status_code == 200
+        assert resp.data['portal_external_link'] == ''
+
+    def test_post_updates_portal_external_link(self, factory, project_creator, real_project):
+        project = real_project
+        request = factory.post(
+            f"/api/v1/portal/{project.uuid}/settings/",
+            data={'portal_external_link': ' example.com/help '},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 200
+        project.refresh_from_db()
+        portal_settings = json.loads(project.settings)['portal']
+        assert portal_settings['portal_external_link'] == 'https://example.com/help'
+
+        request = factory.get(f"/api/v1/portal/{project.uuid}/settings/")
+        request.user = project_creator
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+        assert resp.status_code == 200
+        assert resp.data['portal_external_link'] == 'https://example.com/help'
+
+    def test_post_clears_portal_external_link(self, factory, project_creator, real_project):
+        project = real_project
+        settings_dict = json.loads(project.settings) if project.settings else {}
+        settings_dict.setdefault('portal', {})['portal_external_link'] = 'https://example.com/help'
+        project.settings = json.dumps(settings_dict)
+        project.save(update_fields=['settings'])
+
+        request = factory.post(
+            f"/api/v1/portal/{project.uuid}/settings/",
+            data={'portal_external_link': ''},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 200
+        project.refresh_from_db()
+        assert json.loads(project.settings)['portal']['portal_external_link'] == ''
+
+    @pytest.mark.parametrize('link', [
+        123,
+        ['https://example.com'],
+        {'url': 'https://example.com'},
+        'javascript:alert(1)',
+        'ftp://example.com',
+        '/relative',
+        'https://',
+        'https://example.com/a b',
+        'https://example.com/' + 'a' * 2000,
+    ])
+    def test_post_rejects_invalid_portal_external_link(self, factory, project_creator, real_project, link):
+        request = factory.post(
+            f"/api/v1/portal/{real_project.uuid}/settings/",
+            data={'portal_external_link': link},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(real_project.uuid))
+
+        assert resp.status_code == 400
+
+    def test_get_normalizes_invalid_portal_external_link(self, factory, project_creator, real_project):
+        project = real_project
+        settings_dict = json.loads(project.settings) if project.settings else {}
+        settings_dict.setdefault('portal', {})['portal_external_link'] = 'javascript:alert(1)'
+        project.settings = json.dumps(settings_dict)
+        project.save(update_fields=['settings'])
+
+        request = factory.get(f"/api/v1/portal/{project.uuid}/settings/")
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 200
+        assert resp.data['portal_external_link'] == ''
+
 
 @pytest.mark.django_db
 class TestPortalDomainAliasView:

@@ -6,6 +6,7 @@ import CustomDomainSettings from './custom-domain-settings';
 import CustomUrlSettings from './custom-url-settings';
 import DomainSettings from './domain-settings';
 import EmailNotificationsSettings from './email-notifications-settings';
+import ExternalLinkSettings from './external-link-settings';
 import { usePortalSettings } from './hooks';
 import OpenAccessSettings from './open-access-settings';
 
@@ -32,6 +33,7 @@ const PortalSettings = ({ title }) => {
           ) : (
             <CustomUrlSettings />
           )}
+          <ExternalLinkSettings />
           <ChatSettings />
           <EmailNotificationsSettings />
         </div>

@@ -8245,3 +8245,24 @@ msgstr "Le nom ne peut pas contenir de barre oblique (/)"
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr "Le nom ne peut pas contenir de barre oblique inverse (\\)"
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:29
+msgid "Please enter a valid URL."
+msgstr "Veuillez saisir une URL valide."
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:76
+msgid "Header navigation"
+msgstr "Navigation d'en-tête"
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:81
+msgid "Add a link to the official website in the portal header navigation. It opens in a new tab."
+msgstr "Ajouter un lien vers le site officiel dans la navigation d'en-tête du portail. Il s'ouvre dans un nouvel onglet."
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:84
+msgid "Official website URL"
+msgstr "URL du site officiel"
+
+#: frontend/src/portal/top-bar/index.js:76
+#: frontend/src/portal/top-bar/index.js:123
+msgid "Official website"
+msgstr "Site officiel"

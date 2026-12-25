@@ -1,5 +1,7 @@
 import json
+import re
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.cache import cache
@@ -23,7 +25,8 @@ from seahub.portal.visitor_session import (
 )
 from seahub.portal.custom_domain import is_request_using_portal_domain
 from seahub.portal.models import PortalCustomDomain, PortalDomainAlias, get_service_portal_path
-from seahub.constants import PORTAL_WELCOME_EMAIL_CONTENT, PORTAL_WELCOME_EMAIL_SUBJECT
+from seahub.constants import PORTAL_WELCOME_EMAIL_CONTENT, PORTAL_WELCOME_EMAIL_SUBJECT, \
+    PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH
 
 
 
@@ -181,6 +184,40 @@ def is_user_in_the_same_team(project, email):
     
     return True
 
+PORTAL_EXTERNAL_LINK_SCHEME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
+
+
+def _prepare_portal_external_link(raw_link):
+    if not isinstance(raw_link, str):
+        raise ValueError('portal_external_link invalid.')
+    url = raw_link.strip()
+    if not url:
+        return ''
+    if url.startswith('/') and not url.startswith('//'):
+        raise ValueError('portal_external_link invalid.')
+    if url.startswith('//'):
+        url = 'https:' + url
+    elif not PORTAL_EXTERNAL_LINK_SCHEME_RE.match(url):
+        url = 'https://' + url
+    if len(url) > PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        raise ValueError('portal_external_link invalid.')
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        raise ValueError('portal_external_link invalid.')
+    return url
+
+
+def normalize_portal_external_link(raw_link):
+    try:
+        return _prepare_portal_external_link(raw_link)
+    except ValueError:
+        return ''
+
+
+def validate_portal_external_link(raw_link):
+    return _prepare_portal_external_link(raw_link)
+
+
 def get_portal_settings(project):
     try:
         project_settings = json.loads(project.settings) if project.settings else {}
@@ -203,6 +240,7 @@ def get_portal_settings(project):
         'portal_logo': portal_settings.get('portal_logo', ''),
         'portal_theme_color': portal_theme_color or '#ff8000',
         'portal_home_settings': portal_home_settings,
+        'portal_external_link': normalize_portal_external_link(portal_settings.get('portal_external_link')),
         'enable_send_email': bool(enable_send_email),
         'enable_issue_reply_email': bool(portal_settings.get('enable_issue_reply_email', True)),
         'welcome_email_subject': portal_settings.get('welcome_email_subject') or PORTAL_WELCOME_EMAIL_SUBJECT,
