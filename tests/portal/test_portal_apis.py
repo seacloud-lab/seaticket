@@ -41,7 +41,8 @@ from seahub.portal.portal_issue_types import PortalIssueTypeAPIView
 from seahub.portal.portal_issue_substates import PortalIssueSubstateAPIView
 from seahub.portal.files import PortalFileView
 from seahub.constants import PORTAL_WELCOME_EMAIL_CONTENT, PORTAL_WELCOME_EMAIL_SUBJECT, \
-    PORTAL_WELCOME_EMAIL_CONTENT_MAX_LENGTH, PORTAL_WELCOME_EMAIL_SUBJECT_MAX_LENGTH
+    PORTAL_WELCOME_EMAIL_CONTENT_MAX_LENGTH, PORTAL_WELCOME_EMAIL_SUBJECT_MAX_LENGTH, \
+    PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH
 from seahub.group.models import GroupUser
 from seahub.organizations.models import OrgGroup
 from seahub.project.models import Workspaces
@@ -1165,6 +1166,50 @@ class TestPortalSettingsView:
         resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
         assert resp.status_code == 200
         assert resp.data['portal_external_link'] == 'https://example.com/help'
+
+    def test_post_accepts_portal_external_link_at_max_length_with_emoji(self, factory, project_creator, real_project):
+        project = real_project
+        base_url = 'https://example.com/'
+        emoji_count = PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH - len(base_url)
+        link = base_url + '😀' * emoji_count
+        assert len(link) == PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH
+
+        request = factory.post(
+            f"/api/v1/portal/{project.uuid}/settings/",
+            data={'portal_external_link': link},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 200
+        project.refresh_from_db()
+        assert json.loads(project.settings)['portal']['portal_external_link'] == link
+
+    def test_post_rejects_portal_external_link_over_max_length_with_emoji(self, factory, project_creator, real_project):
+        project = real_project
+        settings_dict = json.loads(project.settings) if project.settings else {}
+        settings_dict.setdefault('portal', {})['portal_external_link'] = 'https://example.com/help'
+        project.settings = json.dumps(settings_dict)
+        project.save(update_fields=['settings'])
+        base_url = 'https://example.com/'
+        emoji_count = PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH - len(base_url) + 1
+        link = base_url + '😀' * emoji_count
+        assert len(link) == PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH + 1
+
+        request = factory.post(
+            f"/api/v1/portal/{project.uuid}/settings/",
+            data={'portal_external_link': link},
+            format='json',
+        )
+        request.user = project_creator
+
+        resp = PortalSettingsView.as_view()(request, project_uuid=str(project.uuid))
+
+        assert resp.status_code == 400
+        project.refresh_from_db()
+        assert json.loads(project.settings)['portal']['portal_external_link'] == 'https://example.com/help'
 
     def test_post_clears_portal_external_link(self, factory, project_creator, real_project):
         project = real_project

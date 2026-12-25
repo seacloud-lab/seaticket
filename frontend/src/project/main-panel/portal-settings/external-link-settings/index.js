@@ -1,14 +1,20 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { FormGroup, Input, Label } from 'reactstrap';
 import { SaveStatus, SettingsItem } from '@/components';
+import { SAVE_STATUS_TYPE } from '@/components/save-status/constants';
 import { gettext } from '@/constants';
-import { PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH } from '@/constants/portal-external-link';
 import { isEnterWithoutComposition } from '@/utils/hotkey';
 import { normalizePortalExternalLinkUrl } from '@/utils/portal-external-link';
+import { Utils } from '@/utils/utils';
 import { usePortalSettings } from '../hooks';
 import { getInputCheckError } from '../utils';
 
 import './index.css';
+
+const getNormalizedUrl = (value) => {
+  const trimmedUrl = value.trim();
+  return trimmedUrl ? normalizePortalExternalLinkUrl(trimmedUrl) : '';
+};
 
 const ExternalLinkSettings = () => {
   const { settings, updateSettings } = usePortalSettings();
@@ -17,6 +23,8 @@ const ExternalLinkSettings = () => {
   const [url, setUrl] = useState(savedUrlRef.current);
   const urlRef = useRef(url);
   const draftVersionRef = useRef(0);
+  const saveSequenceRef = useRef(0);
+  const statusSaveRef = useRef(null);
 
   const updateUrl = useCallback((nextUrl) => {
     urlRef.current = nextUrl;
@@ -35,6 +43,7 @@ const ExternalLinkSettings = () => {
       responder();
       return;
     }
+    const saveSequence = ++saveSequenceRef.current;
     requestedUrlRef.current = safeUrl;
     const draftVersion = draftVersionRef.current;
     updateSettings({ portal_external_link: safeUrl }, ({ error } = {}) => {
@@ -43,13 +52,21 @@ const ExternalLinkSettings = () => {
         if (draftVersionRef.current === draftVersion) {
           updateUrl(safeUrl);
         }
-      } else {
-        if (requestedUrlRef.current === safeUrl) {
-          requestedUrlRef.current = savedUrlRef.current;
-        }
-        if (draftVersionRef.current === draftVersion) {
-          updateUrl(savedUrlRef.current);
-        }
+        responder({ error });
+        return;
+      }
+      if (saveSequence !== saveSequenceRef.current) {
+        responder({ error });
+        return;
+      }
+      requestedUrlRef.current = savedUrlRef.current;
+      const currentSafeUrl = getNormalizedUrl(urlRef.current);
+      const hasDraftChanged = draftVersionRef.current !== draftVersion;
+      if (currentSafeUrl === safeUrl) {
+        updateUrl(savedUrlRef.current);
+      }
+      if (hasDraftChanged) {
+        statusSaveRef.current?.setStatus(SAVE_STATUS_TYPE.SAVE_ERROR, Utils.getErrorMsg(error));
       }
       responder({ error });
     });
@@ -83,7 +100,7 @@ const ExternalLinkSettings = () => {
 
   return (
     <SettingsItem title={gettext('Header navigation')} className="seaqa-portal-external-link-settings">
-      <SaveStatus type="custom input" callback={handleSave}>
+      <SaveStatus type="custom input" callback={handleSave} ref={statusSaveRef}>
         {({ callback, onContentChange, saveStatus }) => (
           <FormGroup className="mb-0">
             <p className="seaqa-tip-default font-size-12 line-height-20 mb-3">
@@ -97,7 +114,6 @@ const ExternalLinkSettings = () => {
               type="text"
               className="seaqa-portal-external-link-input"
               value={url}
-              maxLength={PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH}
               placeholder="https://example.com"
               spellCheck={false}
               autoComplete="off"

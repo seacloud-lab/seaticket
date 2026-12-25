@@ -2,6 +2,10 @@ import { PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH } from '@/constants/portal-external
 
 const SCHEME_REGEX = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
+export const getPortalExternalLinkUrlLength = (value) => {
+  return typeof value === 'string' ? Array.from(value).length : 0;
+};
+
 export const normalizePortalExternalLinkUrl = (url) => {
   if (typeof url !== 'string') return '';
   let normalizedUrl = url.trim();
@@ -12,7 +16,7 @@ export const normalizePortalExternalLinkUrl = (url) => {
   } else if (!SCHEME_REGEX.test(normalizedUrl)) {
     normalizedUrl = `https://${normalizedUrl}`;
   }
-  if (normalizedUrl.length > PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH) return '';
+  if (getPortalExternalLinkUrlLength(normalizedUrl) > PORTAL_EXTERNAL_LINK_URL_MAX_LENGTH) return '';
   if (/\s/.test(normalizedUrl)) return '';
   try {
     const parsedUrl = new URL(normalizedUrl);
