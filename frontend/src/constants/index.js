@@ -9,3 +9,4 @@ export * from './keyCodes';
 export * from './navigation';
 export * from './file-icon';
 export * from './dialog';
+export * from './portal-external-link';

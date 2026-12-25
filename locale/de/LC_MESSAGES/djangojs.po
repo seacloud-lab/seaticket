@@ -8245,3 +8245,24 @@ msgstr "Name darf keinen Schrägstrich enthalten"
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr "Name darf keinen Backslash enthalten"
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:29
+msgid "Please enter a valid URL."
+msgstr "Bitte geben Sie eine gültige URL ein."
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:76
+msgid "Header navigation"
+msgstr "Kopfzeilennavigation"
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:81
+msgid "Add a link to the official website in the portal header navigation. It opens in a new tab."
+msgstr "Link zur offiziellen Website in der Kopfzeilennavigation des Portals hinzufügen. Er wird in einem neuen Tab geöffnet."
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:84
+msgid "Official website URL"
+msgstr "URL der offiziellen Website"
+
+#: frontend/src/portal/top-bar/index.js:76
+#: frontend/src/portal/top-bar/index.js:123
+msgid "Official website"
+msgstr "Offizielle Website"
