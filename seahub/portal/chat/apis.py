@@ -4,6 +4,7 @@ import mimetypes
 import json
 from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
+from functools import partial
 
 from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
@@ -46,9 +47,17 @@ from seahub.portal.chat.utils import (
     process_portal_stream_ai_reply,
     rewrite_portal_chat_image_urls,
     rewrite_portal_chat_admin_image_urls,
+    serialize_portal_chat_message,
 )
 from seahub.portal.permissions import get_portal_tmp_upload_owner_id
 from seahub.portal.chat.constants import PORTAL_CHAT_ADMIN_IMAGE_TOKEN_TYPE
+from seahub.portal.chat.widget_auth import (
+    WidgetAuthentication, WidgetChatAuthenticationMixin, WidgetChatPermission, WidgetVisitor,
+    widget_chat_endpoint, widget_ip, widget_rate_limit_response,
+)
+from seahub.portal.chat.widget_reply import (
+    WidgetRun, WidgetRunLost, build_widget_reply_response, widget_error, widget_history, widget_send_fields,
+)
 from seahub.portal.models import PortalChatSessions, PortalChatMessages, PortalChatAnalysis
 from seahub.chats.utils import (
     build_ai_images_payload,
@@ -73,7 +82,15 @@ def _get_session_or_error(project_uuid, session_uuid, username):
     return session, None
 
 
-def _reject_portal_chat_usage_limit(status_code, message, project_uuid, session_uuid, query, username):
+def _reject_portal_chat_usage_limit(status_code, message, project_uuid, session_uuid, query, username, *, widget_install=None):
+    if widget_install:
+        code = 'quota_exceeded' if status_code == status.HTTP_402_PAYMENT_REQUIRED else 'rate_limited'
+        logger.info(
+            'Widget portal quota rejected: install=%s project=%s code=%s reason=%s',
+            widget_install.widget_id, project_uuid, code, message,
+        )
+        return widget_error(status_code, code)
+
     logger.warning(
         'Portal chat rejected: project=%s session=%s reason=%s',
         project_uuid, session_uuid, message,
@@ -128,10 +145,11 @@ def _get_percentage_change(current, previous):
     return round((current - previous) * 100 / previous, 2)
 
 
-class PortalChatSessionsView(APIView):
-    authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalChatPermission,)
+class PortalChatSessionsView(WidgetChatAuthenticationMixin, APIView):
+    authentication_classes = (WidgetAuthentication, TokenAuthentication, SessionAuthentication)
+    permission_classes = (WidgetChatPermission,)
     throttle_classes = (UserRateThrottle,)
+    widget_method = 'POST'
 
     @portal_endpoint
     def get(self, request, project_uuid):
@@ -143,10 +161,19 @@ class PortalChatSessionsView(APIView):
             logger.error(e)
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
 
-    @portal_endpoint
+    @widget_chat_endpoint
     def post(self, request, project_uuid):
         """Create a new portal chat session"""
-        session_name = request.data.get('session_name', '')
+        widget = isinstance(request.auth, WidgetVisitor)
+        if widget:
+            if not isinstance(request.data, dict) or set(request.data) - {'session_name'}:
+                return widget_error(400, 'invalid_request')
+            limit_response = widget_rate_limit_response('create', request, request.auth.install)
+            if limit_response is not None:
+                return limit_response
+            session_name = 'Website chat'
+        else:
+            session_name = request.data.get('session_name', '')
         if not session_name:
             return api_error(status.HTTP_400_BAD_REQUEST, 'session_name parameter is required.')
 
@@ -156,7 +183,8 @@ class PortalChatSessionsView(APIView):
                 session_name=session_name,
                 username=request.identity['username'],
             )
-            return Response({'session': session.to_dict()}, status=status.HTTP_201_CREATED)
+            data = {'session_uuid': session.session_uuid} if widget else session.to_dict()
+            return Response({'session': data}, status=status.HTTP_201_CREATED)
         except Exception as e:
             logger.error(e)
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
@@ -234,36 +262,29 @@ class PortalChatSessionTitleView(APIView):
         })
 
 
-class PortalChatMessagesView(APIView):
+class PortalChatMessagesView(WidgetChatAuthenticationMixin, APIView):
     """Portal Chat Messages API - Get message history"""
-    authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalChatPermission,)
+    authentication_classes = (WidgetAuthentication, TokenAuthentication, SessionAuthentication)
+    permission_classes = (WidgetChatPermission,)
     throttle_classes = (UserRateThrottle,)
+    widget_method = 'GET'
 
-    @portal_endpoint
+    @widget_chat_endpoint
     def get(self, request, project_uuid, session_uuid):
         """Retrieve the message list of the portal chat session"""
         _, error = _get_session_or_error(project_uuid, session_uuid, request.identity['username'])
+        widget = isinstance(request.auth, WidgetVisitor)
         if error:
-            return error
+            return widget_error(404, 'session_not_found') if widget else error
 
         try:
+            username = request.identity['username']
+            if widget:
+                return widget_history(project_uuid, session_uuid, username)
             messages = PortalChatMessages.objects.get_messages_by_session(session_uuid)
-            messages_data = []
-            for message in messages:
-                message_data = message.to_dict()
-                if message_data.get('role') == 'assistant':
-                    message_data['content'] = rewrite_portal_chat_image_urls(
-                        project_uuid,
-                        message_data.get('content'),
-                        session_uuid,
-                        message_data.get('message_id'),
-                        request.identity['username'],
-                    )
-                messages_data.append(message_data)
             chat_task_info = cache.get(gen_portal_chat_task_id(session_uuid))
             results = {
-                'messages': messages_data,
+                'messages': [serialize_portal_chat_message(message, project_uuid, username) for message in messages],
                 'running_task': chat_task_info is not None,
             }
             if results['running_task']:
@@ -492,11 +513,12 @@ class PortalAdminChatUserUsageView(APIView):
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
 
 
-class PortalChatView(APIView):
+class PortalChatView(WidgetChatAuthenticationMixin, APIView):
     """Portal Chat API - Send message and get AI reply"""
-    authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalChatPermission,)
+    authentication_classes = (WidgetAuthentication, TokenAuthentication, SessionAuthentication)
+    permission_classes = (WidgetChatPermission,)
     throttle_classes = (UserRateThrottle,)
+    widget_method = 'POST'
 
     @portal_endpoint
     def get(self, request, project_uuid):
@@ -538,40 +560,75 @@ class PortalChatView(APIView):
             logger.error(e)
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal Server Error')
 
-    @portal_endpoint
+    @widget_chat_endpoint
     def post(self, request, project_uuid):
         """Send message and get AI reply"""
-        query = request.data.get('query')
-        if not query:
-            return api_error(status.HTTP_400_BAD_REQUEST, 'query invalid.')
+        widget = isinstance(request.auth, WidgetVisitor)
+        clear_context = False
+        if widget:
+            fields = widget_send_fields(request.data)
+            if fields is None:
+                return widget_error(400, 'invalid_request')
+            query, session_uuid, stream = fields
+            if stream is None:
+                stream = request.portal_settings['streaming_response']
+        else:
+            query = request.data.get('query')
+            if not query:
+                return api_error(status.HTTP_400_BAD_REQUEST, 'query invalid.')
 
-        session_uuid = request.data.get('session_uuid')
-        if not session_uuid:
-            return api_error(status.HTTP_400_BAD_REQUEST, 'session_uuid parameter is required.')
+            session_uuid = request.data.get('session_uuid')
+            if not session_uuid:
+                return api_error(status.HTTP_400_BAD_REQUEST, 'session_uuid parameter is required.')
 
-        clear_context = request.data.get('clear_context', False)
-        if isinstance(clear_context, str):
-            clear_context = clear_context.lower() == 'true'
-        if not isinstance(clear_context, bool):
-            return api_error(status.HTTP_400_BAD_REQUEST, 'clear_context invalid.')
+            clear_context = request.data.get('clear_context', False)
+            if isinstance(clear_context, str):
+                clear_context = clear_context.lower() == 'true'
+            if not isinstance(clear_context, bool):
+                return api_error(status.HTTP_400_BAD_REQUEST, 'clear_context invalid.')
 
-        stream = request.project.get_settings().get('streaming_response', True)
-        stream_from_request = request.data.get('stream')
-        if stream_from_request is not None:
-            if isinstance(stream_from_request, str):
-                stream_from_request = stream_from_request.lower() == 'true'
-            if not isinstance(stream_from_request, bool):
-                return api_error(status.HTTP_400_BAD_REQUEST, 'Invalid stream')
-            stream = stream_from_request
+            stream = request.data.get('stream')
+            if stream is None:
+                stream = request.project.get_settings().get('streaming_response', True)
+            else:
+                if isinstance(stream, str):
+                    stream = stream.lower() == 'true'
+                if not isinstance(stream, bool):
+                    return api_error(status.HTTP_400_BAD_REQUEST, 'Invalid stream')
 
+        session, error = _get_session_or_error(project_uuid, session_uuid, request.identity['username'])
+        if error:
+            return widget_error(404, 'session_not_found') if widget else error
+        if not widget:
+            return self._send_reply(request, project_uuid, session.session_uuid, query, stream, clear_context)
+        install = request.auth.install
+        limit_response = widget_rate_limit_response('send', request, install)
+        if limit_response is not None:
+            return limit_response
+
+        run = WidgetRun(session)
+        if not run.acquire():
+            return widget_error(409, 'chat_running')
+        handed_off = False
+        try:
+            response = self._send_reply(request, project_uuid, session.session_uuid, query, stream, widget_run=run)
+            handed_off = response.streaming
+            return response
+        except WidgetRunLost:
+            logger.warning('Widget generation rejected: install=%s project=%s reason=run_lost', install.widget_id, project_uuid)
+            return widget_error(503, 'reply_not_saved')
+        except Exception:
+            logger.warning('Widget generation failed: install=%s project=%s reason=upstream_unavailable', install.widget_id, project_uuid)
+            return widget_error(502, 'upstream_unavailable')
+        finally:
+            if not handed_off:
+                run.release()
+
+    def _send_reply(self, request, project_uuid, current_session_uuid, query, stream, clear_context=False, widget_run=None):
+        widget = widget_run is not None
+        widget_install = request.auth.install if widget else None
         portal_settings = get_portal_chat_settings(request.project)
         username = request.identity['username']
-
-        session, error = _get_session_or_error(project_uuid, session_uuid, username)
-        if error:
-            return error
-
-        current_session_uuid = session.session_uuid
 
         if request.identity['is_external_user']:
             rate_limit_message = check_external_chat_rate_limit(project_uuid, username, portal_settings)
@@ -584,19 +641,19 @@ class PortalChatView(APIView):
         visitor_uuid = request.identity.get('visitor_uuid', '')
         ip = ''
         if request.identity['is_anonymous']:
-            ip = get_remote_ip(request)
+            ip = widget_ip(request) if widget else get_remote_ip(request)
             rate_limit_message = check_anonymous_chat_rate_limit(visitor_uuid, ip, portal_settings)
             if rate_limit_message:
                 return _reject_portal_chat_usage_limit(
                     status.HTTP_429_TOO_MANY_REQUESTS, rate_limit_message,
-                    project_uuid, current_session_uuid, query, username,
+                    project_uuid, current_session_uuid, query, username, widget_install=widget_install,
                 )
 
         project_credit_used = get_project_portal_chat_credit_used(project_uuid)
         if project_credit_used >= portal_settings['daily_chat_credit_limit']:
             return _reject_portal_chat_usage_limit(
                 status.HTTP_429_TOO_MANY_REQUESTS, 'Portal chat daily quota exceeded.',
-                project_uuid, current_session_uuid, query, username,
+                project_uuid, current_session_uuid, query, username, widget_install=widget_install,
             )
 
         # Check AI quota of org
@@ -604,25 +661,18 @@ class PortalChatView(APIView):
         if check_ai_limit(org_id):
             return _reject_portal_chat_usage_limit(
                 status.HTTP_402_PAYMENT_REQUIRED, 'AI credit not enough.',
-                project_uuid, current_session_uuid, query, username,
+                project_uuid, current_session_uuid, query, username, widget_install=widget_install,
             )
-
-        project_prompt = ''
-        if request.project.settings:
-            try:
-                project_settings = json.loads(request.project.settings)
-                project_prompt = project_settings.get('prompt', '')
-            except json.JSONDecodeError:
-                pass
 
         try:
             message_id = gen_portal_message_id(current_session_uuid)
         except Exception as e:
+            if widget:
+                raise
             logger.exception(f'Failure to generate message id: {e}')
             return api_error(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Internal server error')
 
-        raw_attachments = request.data.get('attachments', [])
-        temp_image_urls = extract_portal_chat_image_urls(project_uuid, raw_attachments)
+        temp_image_urls = [] if widget else extract_portal_chat_image_urls(project_uuid, request.data.get('attachments', []))
 
         attachments = []
         ai_attachments = []
@@ -681,53 +731,56 @@ class PortalChatView(APIView):
             image_data_by_name = {img['name']: img for img in ai_images_payload}
             ai_attachments = [{**a, **image_data_by_name.get(a['name'], {})} for a in attachments]
 
+        validation_params = {
+            'project_uuid': uuid_str_to_32_chars(project_uuid),
+            'session_uuid': current_session_uuid,
+            'query': query,
+            'attachments': ai_attachments,
+            'org_id': org_id,
+            'project_prompt': request.project.get_settings().get('prompt', ''),
+            'portal_chat_prompt': portal_settings['chat_prompt'],
+            'is_external_portal': True,
+            'scenario': AIScenario.PORTAL_CHAT.value,
+        }
+        if widget:
+            # Count validation attempts even if they never generate a reply.
+            widget_run.renew(force=True)
+            mark_anonymous_chat_rate_limit(visitor_uuid, ip)
         try:
-            validation = validate_chat_input({
-                'project_uuid': uuid_str_to_32_chars(project_uuid),
-                'session_uuid': current_session_uuid,
-                'query': query,
-                'attachments': ai_attachments,
-                'org_id': org_id,
-                'project_prompt': project_prompt,
-                'portal_chat_prompt': portal_settings['chat_prompt'],
-                'is_external_portal': True,
-                'scenario': AIScenario.PORTAL_CHAT.value,
-            })
+            validation = validate_chat_input(validation_params)
         except Exception as e:
+            if widget:
+                raise
             logger.exception(f'Portal chat input validation failed: {e}')
             return build_portal_chat_error_response(stream, {
                 'ai_reply': 'Input validation service is temporarily unavailable, please try again later.',
                 'sources': [],
             }, project_uuid, current_session_uuid, message_id, query, username, attachments)
         if not validation['valid']:
+            if widget:
+                return widget_error(400, 'question_rejected')
             return build_portal_chat_error_response(stream, {
                 'ai_reply': validation['reason'],
                 'sources': [],
             }, project_uuid, current_session_uuid, message_id, query, username, attachments, user_evaluation='off_topic')
+
+        params = {
+            **validation_params,
+            **portal_settings['chat_allowed_sources'],
+            'message_id': message_id,
+            'stream': stream,
+        }
+        if widget:
+            if stream:
+                params['stream_error_events'] = True
+            return build_widget_reply_response(widget_run, request.auth, params, partial(get_ai_reply, params))
+
         if clear_context:
             PortalChatMessages.objects.clear_context(current_session_uuid)
-
-        chat_sources = portal_settings['chat_allowed_sources']
 
         chat_task_id_info = gen_portal_chat_task_id(current_session_uuid)
         if cache.get(chat_task_id_info) is not None:
             return api_error(status.HTTP_409_CONFLICT, 'There are unfinished tasks in the current session, please try again later.')
-
-        params = {
-            'project_uuid': uuid_str_to_32_chars(project_uuid),
-            'session_uuid': current_session_uuid,
-            'message_id': message_id,
-            'query': query,
-            'attachments': ai_attachments,
-            'org_id': org_id,
-            'connection_ids': chat_sources['connection_ids'],
-            'extra_sources': chat_sources['extra_sources'],
-            'is_external_portal': True,
-            'project_prompt': project_prompt,
-            'portal_chat_prompt': portal_settings['chat_prompt'],
-            'stream': stream,
-            'scenario': AIScenario.PORTAL_CHAT.value,
-        }
 
         if request.identity['is_external_user']:
             mark_external_chat_rate_limit(project_uuid, request.identity['username'])
@@ -782,12 +835,13 @@ class PortalChatView(APIView):
         return Response(build_portal_message_result(ai_response, project_uuid, current_session_uuid, message_id, query, username, attachments))
 
 
-class PortalChatImageView(APIView):
-    authentication_classes = (TokenAuthentication, SessionAuthentication)
-    permission_classes = (PortalChatPermission,)
+class PortalChatImageView(WidgetChatAuthenticationMixin, APIView):
+    authentication_classes = (WidgetAuthentication, TokenAuthentication, SessionAuthentication)
+    permission_classes = (WidgetChatPermission,)
     throttle_classes = (UserRateThrottle,)
+    widget_method = 'GET'
 
-    @portal_endpoint
+    @widget_chat_endpoint
     def get(self, request, project_uuid):
         token = request.GET.get('token')
         if not token:

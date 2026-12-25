@@ -8245,3 +8245,123 @@ msgstr "名称不能包含斜杠"
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr "名称不能包含反斜杠"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Check your question and try again."
+msgstr "请检查问题后重试。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "This question could not be accepted."
+msgstr "无法受理这个问题。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "This chat has expired."
+msgstr "此会话已过期。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Chat is currently unavailable."
+msgstr "聊天暂不可用。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "This chat has ended. Your next question will start a new chat."
+msgstr "此会话已结束，下次发送问题时会开启新会话。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Chat has reached its usage limit."
+msgstr "聊天已达到使用额度上限。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Too many requests. Try again later."
+msgstr "请求过于频繁，请稍后再试。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Another question was already in progress. Your new question was not sent."
+msgstr "上一条问题仍在处理中，新问题未发送。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "The answer could not be saved. Your question was not sent again."
+msgstr "回答未能保存，问题未自动重发。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Unable to answer right now. Try again later."
+msgstr "暂时无法回答，请稍后再试。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "The answer could not be confirmed. Your question was not sent again."
+msgstr "无法确认回答，问题未自动重发。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "A reply is still in progress."
+msgstr "回答仍在生成中。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "No new answer was found. Your question was not sent again."
+msgstr "未查到新的回答，问题未自动重发。"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Close chat"
+msgstr "关闭聊天"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Messages"
+msgstr "消息"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "How can we help?"
+msgstr "有什么可以帮您？"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Preparing a reply..."
+msgstr "正在准备回答…"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Checking messages..."
+msgstr "正在核对消息…"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Connecting..."
+msgstr "正在连接…"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Start again"
+msgstr "重新开始"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Check messages"
+msgstr "核对消息"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Your question"
+msgstr "您的问题"
+
+#: frontend/src/pages/portal-widget/index.js
+msgid "Ask a question..."
+msgstr "请输入问题…"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Chat embedding"
+msgstr "聊天嵌入"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Allowed website"
+msgstr "允许嵌入的网站"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Add website"
+msgstr "添加网站"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Copy embed code"
+msgstr "复制嵌入代码"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Embed code is unavailable."
+msgstr "当前无法获取嵌入代码。"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Chat embedding requires anonymous access without password protection."
+msgstr "聊天嵌入仅适用于允许匿名访问且未开启密码保护的门户。"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Remove this widget installation?"
+msgstr "确定要删除这个网站的嵌入配置吗？"

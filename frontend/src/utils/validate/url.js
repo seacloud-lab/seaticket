@@ -4,3 +4,13 @@ export const isValidUrl = (url) => {
 
   return reg.test(url);
 };
+
+export const getHttpUrl = (value, base) => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value, base);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password ? url : null;
+  } catch {
+    return null;
+  }
+};

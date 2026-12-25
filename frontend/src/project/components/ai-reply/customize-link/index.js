@@ -2,6 +2,7 @@ import React, { useCallback, useMemo } from 'react';
 import classnames from 'classnames';
 import { IconButton } from '@/components';
 import { gettext } from '@/constants';
+import { getHttpUrl } from '@/utils/validate/url';
 import SimpleLongTextFormatter from '../../../main-panel/connections/components/cell-formatter/long-text-formatter';
 
 import './index.css';
@@ -17,6 +18,7 @@ const CustomizeLink = ({
   children,
   editor,
   openDocument,
+  openLinksInNewTab,
 }) => {
 
   const file = useMemo(() => {
@@ -31,20 +33,15 @@ const CustomizeLink = ({
   }, [file, openDocument]);
 
   const { url } = element;
-  if (!url.startsWith('file:///sea-ticket/')) {
-    return (
-      <span
-        onClick={onLinkClick}
-        data-url={url}
-        className={classnames('sf-virtual-link', { selected: isShowPopover })}
-        {...attributes}
-      >
-        <a href={url} onClick={onHrefClick}>{children}</a>
-      </span>
-    );
-  }
-
-  if (!file) {
+  if (!file || !url?.startsWith('file:///sea-ticket/')) {
+    if (openLinksInNewTab) {
+      const destination = getHttpUrl(url, window.location.href);
+      return (
+        <span className="sf-virtual-link" {...attributes}>
+          {destination ? <a href={destination.href} target="_blank" rel="noopener noreferrer">{children}</a> : children}
+        </span>
+      );
+    }
     return (
       <span
         onClick={onLinkClick}

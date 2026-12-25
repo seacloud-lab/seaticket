@@ -2,6 +2,7 @@ import React from 'react';
 import { MarkdownViewer, processor } from '@seafile/seafile-editor';
 import classnames from 'classnames';
 import PropTypes from 'prop-types';
+import SlateMarkdownViewer from './slate-markdown-viewer';
 
 import './index.css';
 
@@ -21,7 +22,7 @@ class CustomizeMarkdownViewer extends React.PureComponent {
       innerHtml: null,
     };
     this.isWindowsWechat = false;
-    this.checkBrowser();
+    if (!props.resolveImage) this.checkBrowser();
   }
 
   checkBrowser = () => {
@@ -61,7 +62,7 @@ class CustomizeMarkdownViewer extends React.PureComponent {
   };
 
   render() {
-    const { showTOC, value, beforeRenderCallback, onLinkClick, options, className, ...props } = this.props;
+    const { showTOC, value, beforeRenderCallback, onLinkClick, options, className, resolveImage, loadImages, ...props } = this.props;
     const validClassName = classnames('longtext-preview-container', className);
     if (this.isWindowsWechat) {
       return (
@@ -70,14 +71,17 @@ class CustomizeMarkdownViewer extends React.PureComponent {
         </div>
       );
     }
+    const Viewer = resolveImage ? SlateMarkdownViewer : MarkdownViewer;
     return (
       <div className={validClassName} onClickCapture={this.handleLinkClickCapture}>
-        <MarkdownViewer
+        <Viewer
           value={value}
           isShowOutline={showTOC}
           beforeRenderCallback={beforeRenderCallback}
           onLinkClick={onLinkClick ? this.handleLinkClick : undefined}
           options={options}
+          resolveImage={resolveImage}
+          loadImages={loadImages}
           { ...props }
         />
       </div>

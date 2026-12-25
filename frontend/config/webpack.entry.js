@@ -7,6 +7,7 @@ const entryFiles = {
   home: '/home',
   project: '/project',
   portal: '/portal',
+  portalWidget: '/pages/portal-widget',
   eyeIcon: '/icon-page/eye-icon',
   moreIcon: '/icon-page/more',
   downIcon: '/icon-page/down',

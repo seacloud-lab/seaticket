@@ -7,6 +7,7 @@ from seahub.utils import normalize_cache_key
 
 from django.conf import settings as django_settings
 from django.utils.translation import gettext as _
+from django.db import transaction
 from django.db.utils import OperationalError, IntegrityError
 from django.core.cache import cache
 
@@ -475,11 +476,8 @@ class ProjectView(APIView):
                 project.text_color = text_color
             if icon:
                 project.icon = icon
+            update_settings = None
             if settings:
-                if project.settings:
-                    project_settings = json.loads(project.settings)
-                else:
-                    project_settings = {}
                 try:
                     update_settings = json.loads(settings)
                 except (TypeError, ValueError, json.JSONDecodeError):
@@ -499,6 +497,11 @@ class ProjectView(APIView):
                             status.HTTP_400_BAD_REQUEST,
                             'Portal password must be updated through Portal settings.',
                         )
+                    if 'chat_widgets' in portal_settings:
+                        return api_error(
+                            status.HTTP_400_BAD_REQUEST,
+                            'Widget installations must be updated through Portal settings.',
+                        )
                     if 'chat_prompt' in portal_settings and not is_safe_prompt(portal_settings['chat_prompt']):
                         error_msg = _('Portal chat prompt contains disallowed tag-like content.')
                         return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
@@ -508,19 +511,25 @@ class ProjectView(APIView):
                         error_msg = _('Ticket processing rules must be text, and cannot contain tag-like content.')
                         return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
 
-                old_enable_portal = bool((project_settings.get('portal') or {}).get('enable_portal', False))
-                project_settings = merge_project_settings_updates(project_settings, update_settings)
-                new_enable_portal = bool((project_settings.get('portal') or {}).get('enable_portal', False))
-                should_init_portal_issues = not old_enable_portal and new_enable_portal
-                project.settings = json.dumps(merge_project_settings_defaults(project_settings))
-            project.modifier = username
-            project.save()
+            with transaction.atomic():
+                project.settings = Projects.objects.select_for_update().values_list('settings', flat=True).get(pk=project.pk, deleted=False)
+                if update_settings is not None:
+                    project_settings = json.loads(project.settings) if project.settings else {}
+                    old_enable_portal = bool((project_settings.get('portal') or {}).get('enable_portal', False))
+                    project_settings = merge_project_settings_updates(project_settings, update_settings)
+                    new_enable_portal = bool((project_settings.get('portal') or {}).get('enable_portal', False))
+                    should_init_portal_issues = not old_enable_portal and new_enable_portal
+                    project.settings = json.dumps(merge_project_settings_defaults(project_settings))
+                project.modifier = username
+                project.save()
             if should_init_portal_issues:
                 seadb_api = SeaDBAPI()
                 ensure_portal_issues_seadb_table(seadb_api, project.uuid)
                 root_domain = getattr(django_settings, 'PORTAL_SERVICE_ROOT_DOMAIN', '')
                 if not django_settings.ENABLE_PORTAL_DOMAIN or root_domain:
                     PortalDomainAlias.objects.ensure_alias(project.uuid)
+        except Projects.DoesNotExist:
+            return api_error(status.HTTP_404_NOT_FOUND, 'Project not found.')
         except OperationalError:
             error_msg = _('Project name contains illegal characters')
             return api_error(status.HTTP_400_BAD_REQUEST, error_msg)

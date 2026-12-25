@@ -6,8 +6,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from secrets import token_hex
 
-from django.db import models
-from django.db import IntegrityError
+from django.db import IntegrityError, models, transaction
 from django.core.cache import cache
 from django.utils import timezone
 from django.conf import settings
@@ -247,7 +246,8 @@ class PortalDomainAliasManager(models.Manager):
                 prefix=self.generate_unique_prefix(),
             )
             try:
-                alias.save()
+                with transaction.atomic():
+                    alias.save()
                 return alias
             except IntegrityError:
                 existing_alias = super().filter(project_uuid=str(project_uuid)).first()
