@@ -1,17 +1,22 @@
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit
-from uuid import UUID
+from urllib.parse import urljoin, urlsplit
+from uuid import uuid4
 
 from django.conf import settings
+from django.templatetags.static import static
+from django.urls import reverse
+from django.utils.html import format_html
+from django.utils.translation import gettext as _
 
 from seahub.portal.custom_domain import normalize_portal_custom_domain
-from seahub.portal.models import get_preferred_portal_domain
+from seahub.portal.models import PortalDomainAlias, get_preferred_portal_domain
 
 
 WIDGET_ID_PATTERN = r'w_[A-Za-z0-9_-]{8,64}'
 WIDGET_ROUTE_NAMES = ('portal-chat-widget', 'portal-chat-widget-bootstrap')
 LEGACY_SOURCE_FIELDS = frozenset(('approval_revision', 'approved_sources'))
+MAX_INSTALLATIONS = 20
 
 
 @dataclass(frozen=True)
@@ -19,42 +24,46 @@ class WidgetInstall:
     widget_id: str
     project_uuid: str
     allowed_origin: str
-    access_version: int
 
 
-def get_install(widget_id):
-    installs = settings.PORTAL_CHAT_WIDGETS
-    row = installs.get(widget_id) if isinstance(installs, dict) else None
-    if not isinstance(row, dict) or row.get('enabled') is not True:
-        return None
-    # Do not silently widen the scope of a previously restricted installation.
-    if LEGACY_SOURCE_FIELDS.intersection(row):
-        return None
+def _allowed_origin(value):
+    if not isinstance(value, str) or len(value) > 270:
+        return ''
     try:
-        project_uuid = str(UUID(str(row.get('project_uuid', ''))))
-        origin = urlsplit(row['allowed_origin'])
+        origin = urlsplit(value)
         host = normalize_portal_custom_domain(origin.hostname, check_reserved=False)
         port = origin.port
-    except (TypeError, AttributeError, KeyError, ValueError):
-        return None
-    canonical_origin = f'https://{host}' + (f':{port}' if port and port != 443 else '')
-    version = row.get('access_version')
-    if (not host or row['allowed_origin'] != canonical_origin or type(version) is not int or version < 1
-            or not re.fullmatch(WIDGET_ID_PATTERN, widget_id)):
-        return None
-    return WidgetInstall(widget_id, project_uuid, canonical_origin, version)
+    except ValueError:
+        return ''
+    canonical = f'https://{host}' + (f':{port}' if port and port != 443 else '')
+    return canonical if host and value == canonical else ''
 
 
-def widget_portal_origin(install):
+def _installations(portal):
+    rows = portal.get('chat_widgets')
+    return rows if isinstance(rows, dict) else {}
+
+
+def get_install(project_uuid, portal, widget_id):
+    row = _installations(portal).get(widget_id)
+    if not isinstance(row, dict) or row.get('enabled') is not True or LEGACY_SOURCE_FIELDS.intersection(row):
+        return None
+    origin = _allowed_origin(row.get('allowed_origin'))
+    if not origin or not re.fullmatch(WIDGET_ID_PATTERN, widget_id):
+        return None
+    return WidgetInstall(widget_id, str(project_uuid), origin)
+
+
+def widget_portal_origin(project_uuid):
     if settings.ENABLE_PORTAL_DOMAIN:
-        domain = get_preferred_portal_domain(install.project_uuid)
+        domain = get_preferred_portal_domain(project_uuid)
         return f'https://{domain}' if domain else ''
     url = urlsplit(settings.SEAQA_WEB_SERVICE_URL)
     return f'{url.scheme}://{url.netloc}' if url.scheme in ('http', 'https') and url.hostname else ''
 
 
 def widget_host_matches(request, install):
-    origin = widget_portal_origin(install)
+    origin = widget_portal_origin(install.project_uuid)
     if not origin or origin == install.allowed_origin or f'{request.scheme}://{request.get_host().lower()}' != origin:
         return False
     if not settings.ENABLE_PORTAL_DOMAIN:
@@ -65,3 +74,53 @@ def widget_host_matches(request, install):
 
 def widget_policy_allows(portal):
     return bool(portal.get('enable_portal') and portal.get('allow_anonymous') and not portal.get('enable_password_protection'))
+
+
+def list_chat_widgets(project_uuid, portal):
+    rows = _installations(portal)
+    if not rows:
+        return []
+    alias = PortalDomainAlias.objects.get_by_project_uuid(project_uuid)
+    origin = widget_portal_origin(project_uuid)
+    results = []
+    for widget_id, row in rows.items():
+        if not isinstance(row, dict):
+            continue
+        install = get_install(project_uuid, portal, widget_id)
+        embed_code = ''
+        if install and origin and alias and origin != install.allowed_origin and widget_policy_allows(portal):
+            frame = origin + reverse(WIDGET_ROUTE_NAMES[0], kwargs={'portal_alias': alias.prefix, 'widget_id': widget_id})
+            loader = urljoin(origin + '/', static('widget/v1/loader.js'))
+            embed_code = format_html('<script defer src="{}" data-frame-url="{}"></script>', loader, frame)
+        results.append({
+            'id': widget_id,
+            'allowed_origin': row.get('allowed_origin', ''),
+            'enabled': install is not None,
+            'embed_code': str(embed_code),
+        })
+    return results
+
+
+def update_chat_widgets(project_uuid, portal, data):
+    rows = _installations(portal).copy()
+    if isinstance(data, dict) and set(data) == {'allowed_origin'}:
+        origin = _allowed_origin(data['allowed_origin'])
+        if not origin or origin == widget_portal_origin(project_uuid):
+            raise ValueError(_('Enter a different HTTPS origin without a path, such as https://www.example.com.'))
+        if len(rows) >= MAX_INSTALLATIONS:
+            raise ValueError(_('The widget installation limit has been reached.'))
+        if any(isinstance(row, dict) and row.get('allowed_origin') == origin for row in rows.values()):
+            raise ValueError(_('This website is already configured.'))
+        PortalDomainAlias.objects.ensure_alias(project_uuid)
+        rows[f'w_{uuid4().hex}'] = {'allowed_origin': origin, 'enabled': True}
+    elif isinstance(data, dict) and set(data) == {'id', 'enabled'} and type(data['enabled']) is bool:
+        widget_id = data['id']
+        row = rows.get(widget_id) if isinstance(widget_id, str) else None
+        if not isinstance(row, dict) or LEGACY_SOURCE_FIELDS.intersection(row):
+            raise ValueError(_('Widget installation not found.'))
+        rows[widget_id] = {**row, 'enabled': data['enabled']}
+    elif isinstance(data, dict) and set(data) == {'remove'} and isinstance(data['remove'], str):
+        rows.pop(data['remove'], None)
+    else:
+        raise ValueError(_('Invalid widget settings.'))
+    portal['chat_widgets'] = rows

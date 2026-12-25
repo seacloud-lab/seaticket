@@ -12,10 +12,13 @@ from django.template.loader import get_template
 from django.test import Client
 from django.urls import include, path, resolve
 
+from seahub.portal.apis import PortalSettingsView
 from seahub.portal.chat import widget_auth
+from seahub.portal.chat.widget_config import list_chat_widgets
 from seahub.portal.chat.widget_reply import WidgetRun, WidgetRunLost
 from seahub.portal.models import PortalChatMessages, PortalChatSessions, PortalCustomDomain, PortalDomainAlias
 from seahub.portal.visitor_session import _sign_visitor_uuid, create_visitor_session
+from seahub.project.models import Projects
 
 
 pytestmark = pytest.mark.django_db
@@ -31,22 +34,18 @@ def widget(settings, real_project, monkeypatch):
     settings.ENABLE_PORTAL_DOMAIN = False
     settings.SEAQA_WEB_SERVICE_URL = f'https://{PORTAL_HOST}'
     settings.ALLOWED_HOSTS = ['*']
+    alias = PortalDomainAlias.objects.ensure_alias(real_project.uuid)
+    widget_id = f'w_{uuid4().hex}'
+    row = {'enabled': True, 'allowed_origin': EMBED_ORIGIN}
     real_project.settings = json.dumps({'portal': {
         'enable_portal': True,
         'allow_anonymous': True,
         'chat_allowed_sources': {'connection_ids': [15, 16], 'extra_sources': ['knowledge_base', 'ticket']},
+        'chat_widgets': {widget_id: row},
     }})
     real_project.save(update_fields=['settings'])
-    widget_id = f'w_{uuid4().hex}'
-    row = {
-        'enabled': True,
-        'project_uuid': str(real_project.uuid),
-        'allowed_origin': EMBED_ORIGIN,
-        'access_version': 1,
-    }
-    settings.PORTAL_CHAT_WIDGETS = {widget_id: row}
     client = Client(HTTP_HOST=PORTAL_HOST, REMOTE_ADDR=f'fd00::{uuid4().hex[:4]}')
-    base_path = f'/widget/v1/{widget_id}/'
+    base_path = f'/widget/v1/{alias.prefix}/{widget_id}/'
     chat_path = f'/api/v1/portal/{real_project.uuid}/chat/'
     upstream = Mock(return_value={'ai_reply': ANSWER, 'sources': SOURCES, 'thought_process': 'not for the client'})
     validation = Mock(return_value={'valid': True, 'reason': ''})
@@ -54,7 +53,7 @@ def widget(settings, real_project, monkeypatch):
     monkeypatch.setattr('seahub.portal.chat.apis.get_ai_reply', upstream)
     monkeypatch.setattr('seahub.portal.chat.apis.check_ai_limit', lambda _: False)
     return SimpleNamespace(
-        widget_id=widget_id, client=client, project=real_project, row=row, path=base_path,
+        widget_id=widget_id, alias=alias, client=client, project=real_project, row=row, path=base_path,
         chat=chat_path, sessions=chat_path + 'sessions/', upstream=upstream, validation=validation,
     )
 
@@ -85,6 +84,75 @@ def send(widget, session, headers, stream=False, **extra):
 
 def history(widget, session, headers):
     return widget.client.get(f'{widget.sessions}{session}/messages/', **headers)
+
+
+def update_settings(factory, user, project, data):
+    project_uuid = str(project.uuid)
+    request = factory.post(f'/api/v1/portal/{project_uuid}/settings/', data=data, format='json')
+    request.user = user
+    return PortalSettingsView.as_view()(request, project_uuid=project_uuid)
+
+
+def test_admin_adds_and_lists_installation_without_deployment_config(factory, project_creator, real_project, settings):
+    settings.ENABLE_PORTAL_DOMAIN = False
+    settings.SEAQA_WEB_SERVICE_URL = f'https://{PORTAL_HOST}'
+    settings.ROOT_URLCONF = 'seahub.urls'
+    real_project.settings = json.dumps({'portal': {'enable_portal': True, 'allow_anonymous': True}})
+    real_project.save(update_fields=['settings'])
+    response = update_settings(factory, project_creator, real_project, {'chat_widget': {'allowed_origin': EMBED_ORIGIN}})
+
+    assert response.status_code == 200, response.data
+    install, = response.data['chat_widgets']
+    assert install['enabled'] and install['allowed_origin'] == EMBED_ORIGIN
+    alias = PortalDomainAlias.objects.get_by_project_uuid(real_project.uuid)
+    assert alias is not None
+    assert f'data-frame-url="https://{PORTAL_HOST}/widget/v1/{alias.prefix}/{install["id"]}/"' in install['embed_code']
+    real_project.refresh_from_db()
+    assert real_project.get_settings()['portal']['chat_widgets'][install['id']] == {
+        'allowed_origin': EMBED_ORIGIN, 'enabled': True,
+    }
+    response = update_settings(factory, project_creator, real_project, {'portal_name': 'Help Center'})
+    assert response.status_code == 200
+    request = factory.get(f'/api/v1/portal/{real_project.uuid}/settings/')
+    request.user = project_creator
+    response = PortalSettingsView.as_view()(request, project_uuid=str(real_project.uuid))
+    assert response.status_code == 200
+    assert response.data['portal_name'] == 'Help Center'
+    assert response.data['chat_widgets'] == [install]
+
+
+@pytest.mark.parametrize('origin', [
+    None, 'http://www.customer.example', 'https://www.customer.example/',
+    'https://*.customer.example', 'https://www.customer.example/guide',
+    'https://USER@www.customer.example', f'https://{PORTAL_HOST}', EMBED_ORIGIN,
+])
+def test_add_widget_rejects_invalid_same_or_duplicate_origin(widget, factory, project_creator, origin):
+    response = update_settings(factory, project_creator, widget.project, {'chat_widget': {'allowed_origin': origin}})
+    assert response.status_code == 400
+    widget.project.refresh_from_db()
+    assert widget.project.get_settings()['portal']['chat_widgets'] == {widget.widget_id: widget.row}
+
+
+def test_install_cannot_be_changed_by_non_admin(widget, factory, auth_user):
+    response = update_settings(factory, auth_user, widget.project, {'chat_widget': {'remove': widget.widget_id}})
+    assert response.status_code == 403
+    assert bootstrap(widget).status_code == 200
+
+
+def test_widget_requires_correct_portal_alias(widget):
+    other_project = Projects.objects.create_project(
+        username=widget.project.creator, workspace=widget.project.workspace, name='Another portal',
+    )
+    other_project.settings = json.dumps({'portal': {'enable_portal': True, 'allow_anonymous': True}})
+    other_project.save(update_fields=['settings'])
+    other_alias = PortalDomainAlias.objects.ensure_alias(other_project.uuid)
+    for path in (
+        f'/widget/v1/{widget.widget_id}/',
+        f'/widget/v1/unknown-portal/{widget.widget_id}/',
+        f'/widget/v1/{other_alias.prefix}/{widget.widget_id}/',
+    ):
+        assert widget.client.get(path, secure=True).status_code == 404
+        assert widget.client.post(path + 'bootstrap/', secure=True, HTTP_ORIGIN=f'https://{PORTAL_HOST}').status_code == 404
 
 
 def test_widget_uses_portal_sources_and_return_shape(widget):
@@ -245,11 +313,25 @@ def test_non_public_portal_frame_does_not_bootstrap(widget, monkeypatch, setting
     widget.upstream.assert_not_called()
 
 
-def test_disabled_install_rejects_existing_credentials(widget, settings):
-    session, headers = create_session(widget)
-    settings.PORTAL_CHAT_WIDGETS = {widget.widget_id: {**widget.row, 'enabled': False}}
+def test_disabling_install_pauses_access_until_reenabled(widget, factory, project_creator):
+    def change(operation):
+        response = update_settings(factory, project_creator, widget.project, {'chat_widget': operation})
+        assert response.status_code == 200, response.data
+        return response.data['chat_widgets']
 
+    session, headers = create_session(widget)
+    disabled, = change({'id': widget.widget_id, 'enabled': False})
+    assert not disabled['enabled'] and not disabled['embed_code']
     assert widget.client.get(widget.path, secure=True).status_code == 404
+    assert bootstrap(widget).status_code == 404
+    assert history(widget, session, headers).status_code == 401
+
+    enabled, = change({'id': widget.widget_id, 'enabled': True})
+    assert enabled['enabled'] and enabled['embed_code']
+    assert history(widget, session, headers).status_code == 200
+    assert bootstrap(widget).status_code == 200
+
+    assert change({'remove': widget.widget_id}) == []
     assert bootstrap(widget).status_code == 404
     assert history(widget, session, headers).status_code == 401
 
@@ -339,8 +421,11 @@ def test_widget_reloads_portal_sources_without_separate_approval(widget):
 
 
 @pytest.mark.parametrize('legacy', [{'approved_sources': {'connection_ids': [15]}}, {'approval_revision': 0}])
-def test_widget_does_not_widen_legacy_installations(widget, settings, legacy):
-    settings.PORTAL_CHAT_WIDGETS = {widget.widget_id: {**widget.row, **legacy}}
+def test_widget_does_not_widen_legacy_installations(widget, legacy):
+    project_settings = widget.project.get_settings()
+    project_settings['portal']['chat_widgets'][widget.widget_id].update(legacy)
+    widget.project.settings = json.dumps(project_settings)
+    widget.project.save(update_fields=['settings'])
     assert bootstrap(widget).status_code == 404
 
 
@@ -494,8 +579,8 @@ def test_named_widget_routes_and_canonical_domains(widget, settings):
     settings.SEATICKET_SERVER_HOSTNAME = PORTAL_HOST
     settings.ROOT_URLCONF = 'seahub.portal_site_urls'
     settings.MIDDLEWARE = ['seahub.portal.middleware.PortalDomainMiddleware', *settings.MIDDLEWARE]
-    alias = PortalDomainAlias.objects.ensure_alias(widget.project.uuid)
-    matched_host = f'{alias.prefix}.portals.example.net'
+    project_portal = widget.project.get_settings()['portal']
+    matched_host = f'{widget.alias.prefix}.portals.example.net'
     for urlconf in ('seahub.urls', 'seahub.portal_site_urls'):
         assert resolve(widget.path, urlconf=urlconf).url_name == 'portal-chat-widget'
         assert resolve(widget.path + 'bootstrap/', urlconf=urlconf).url_name == 'portal-chat-widget-bootstrap'
@@ -504,7 +589,9 @@ def test_named_widget_routes_and_canonical_domains(widget, settings):
         assert response.status_code == expected, response.content
 
     custom_host = 'custom-support.example.net'
+    assert f'data-frame-url="https://{matched_host}{widget.path}"' in list_chat_widgets(widget.project.uuid, project_portal)[0]['embed_code']
     PortalCustomDomain.objects.create(domain=custom_host, project_uuid=widget.project.uuid, verified=True)
+    assert f'data-frame-url="https://{custom_host}{widget.path}"' in list_chat_widgets(widget.project.uuid, project_portal)[0]['embed_code']
     page = widget.client.get(widget.path, secure=True, HTTP_HOST=matched_host)
     assert page.status_code == 404
     assert page['Cache-Control'] == 'no-store'
@@ -516,14 +603,22 @@ def test_named_widget_routes_and_canonical_domains(widget, settings):
     assert accepted.status_code == 200, accepted.content
 
 
-def test_widget_routes_include_site_root(widget, settings, monkeypatch):
+@pytest.mark.parametrize('static_url,loader_url', [
+    ('/support/static/', f'https://{PORTAL_HOST}/support/static/widget/v1/loader.js'),
+    ('https://assets.example.net/static/', 'https://assets.example.net/static/widget/v1/loader.js'),
+])
+def test_widget_routes_include_site_root(widget, settings, monkeypatch, static_url, loader_url):
     urlconf = ModuleType('test_widget_site_root')
     urlconf.urlpatterns = [path('support/', include('seahub.portal.urls'))]
     settings.ROOT_URLCONF = urlconf
     settings.SITE_ROOT = '/support/'
+    settings.STATIC_URL = static_url
     rendered = Mock(return_value=HttpResponse('Widget'))
     monkeypatch.setattr('seahub.portal.chat.widget_views.render', rendered)
     frame_url = '/support' + widget.path
+    install, = list_chat_widgets(widget.project.uuid, widget.project.get_settings()['portal'])
+    assert f'src="{loader_url}"' in install['embed_code']
+    assert f'data-frame-url="https://{PORTAL_HOST}{frame_url}"' in install['embed_code']
     page = widget.client.get(frame_url, secure=True)
     assert page.status_code == 200
     bootstrap_url = rendered.call_args.args[2]['bootstrap_url']

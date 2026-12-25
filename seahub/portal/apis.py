@@ -70,6 +70,7 @@ from seahub.constants import PORTAL_WELCOME_EMAIL_CONTENT, PORTAL_WELCOME_EMAIL_
 from seahub.knowledge_base.knowledge_base_utils import get_knowledge_base_record_by_pk
 from seahub.avatar.settings import AVATAR_MAX_SIZE
 from seahub.portal.chat.utils import get_portal_chat_settings
+from seahub.portal.chat.widget_config import list_chat_widgets, update_chat_widgets
 
 from seahub.portal.portal_utils import get_portal_issue, get_portal_issue_comments, get_portal_issue_comment_by_pk, get_portal_issues, \
     send_portal_issue_update_msg, send_portal_issue_data_update_msg, check_portal_issue_comment_creation_interval, \
@@ -2127,7 +2128,7 @@ class PortalSettingsView(APIView):
 
     @require_org_context
     def get(self, request, project_uuid):
-        project = Projects.objects.get_project_by_uuid(project_uuid)
+        project = Projects.objects.get_project_by_uuid(project_uuid, include_deleted=False)
         if not project:
             error_msg = 'Project not found.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
@@ -2176,6 +2177,7 @@ class PortalSettingsView(APIView):
             'enable_password_protection': enable_password_protection,
             'password': password,
             'chat_allowed_sources': chat_allowed_sources,
+            'chat_widgets': list_chat_widgets(project.uuid, portal_settings),
             'external_chat_user_rate_limit': chat_settings['external_chat_user_rate_limit'],
             'anonymous_chat_session_daily_limit': chat_settings['anonymous_chat_session_daily_limit'],
             'anonymous_chat_ip_daily_limit': chat_settings['anonymous_chat_ip_daily_limit'],
@@ -2188,8 +2190,9 @@ class PortalSettingsView(APIView):
         })
 
     @require_org_context
+    @transaction.atomic
     def post(self, request, project_uuid):
-        project = Projects.objects.get_project_by_uuid(project_uuid)
+        project = Projects.objects.select_for_update().filter(uuid=project_uuid, deleted=False).first()
         if not project:
             error_msg = 'Project not found.'
             return api_error(status.HTTP_404_NOT_FOUND, error_msg)
@@ -2197,6 +2200,20 @@ class PortalSettingsView(APIView):
         if not check_project_admin_permission(request.user.username, project.workspace.owner):
             error_msg = 'Permission denied.'
             return api_error(status.HTTP_403_FORBIDDEN, error_msg)
+
+        try:
+            project_settings = json.loads(project.settings) if project.settings else {}
+        except (TypeError, ValueError):
+            project_settings = {}
+        portal_settings = project_settings.setdefault('portal', {})
+        if 'chat_widget' in request.data:
+            try:
+                update_chat_widgets(project.uuid, portal_settings, request.data['chat_widget'])
+            except ValueError as error:
+                return api_error(status.HTTP_400_BAD_REQUEST, str(error))
+            project.settings = json.dumps(project_settings)
+            project.save(update_fields=['settings'])
+            return Response({'chat_widgets': list_chat_widgets(project.uuid, portal_settings)})
 
         raw_allow_anonymous = request.data.get('allow_anonymous')
         raw_enable_password_protection = request.data.get('enable_password_protection')
@@ -2289,12 +2306,6 @@ class PortalSettingsView(APIView):
         ):
             return api_error(status.HTTP_400_BAD_REQUEST, 'portal_theme_color invalid.')
 
-        try:
-            project_settings = json.loads(project.settings) if project.settings else {}
-        except Exception:
-            project_settings = {}
-
-        portal_settings = project_settings.get('portal', {})
         requested_enable_password_protection = bool_updates.get('enable_password_protection')
         is_password_protection_enabled = requested_enable_password_protection
         if is_password_protection_enabled is None:

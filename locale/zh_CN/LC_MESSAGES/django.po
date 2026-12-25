@@ -2031,3 +2031,23 @@ msgstr "权限错误"
 #: seahub/utils/http.py:82
 msgid "Too many requests"
 msgstr "请求过多"
+
+#: seahub/portal/chat/widget_config.py
+msgid "Enter a different HTTPS origin without a path, such as https://www.example.com."
+msgstr "请输入与门户不同的网站源，使用 HTTPS 且不含路径，例如 https://www.example.com。"
+
+#: seahub/portal/chat/widget_config.py
+msgid "The widget installation limit has been reached."
+msgstr "已达到可配置的嵌入网站数量上限。"
+
+#: seahub/portal/chat/widget_config.py
+msgid "This website is already configured."
+msgstr "此网站已配置。"
+
+#: seahub/portal/chat/widget_config.py
+msgid "Widget installation not found."
+msgstr "未找到该网站的嵌入配置。"
+
+#: seahub/portal/chat/widget_config.py
+msgid "Invalid widget settings."
+msgstr "聊天嵌入配置无效。"

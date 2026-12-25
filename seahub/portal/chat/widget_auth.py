@@ -80,12 +80,12 @@ def widget_rate_limit_response(action, request, install):
 
 def _policy_digest(install, project):
     sources = get_portal_chat_settings(project)['chat_allowed_sources']
-    value = ('portal-chat', install.project_uuid, install.allowed_origin, install.access_version, sources)
+    value = ('portal-chat', install.project_uuid, install.allowed_origin, sources)
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 def widget_policy_is_current(visitor, project, portal):
-    install = get_install(visitor.install.widget_id)
+    install = get_install(project.uuid, portal, visitor.install.widget_id)
     return (
         install is not None
         and str(project.uuid) == install.project_uuid
@@ -131,15 +131,17 @@ class WidgetAuthentication(BaseAuthentication):
         if not data or data['project'] != project_uuid:
             raise AuthenticationFailed('Widget session expired.')
         request.widget_install_id = data['install']
-        install = get_install(data['install'])
         remaining = data['expires_at'] - int(time.time())
-        if not install or install.project_uuid != project_uuid or remaining <= 0:
+        if remaining <= 0:
+            raise AuthenticationFailed('Widget session expired.')
+        project, portal = get_request_project_and_portal_settings(request, project_uuid)
+        install = get_install(project_uuid, portal, data['install']) if project else None
+        if not install:
             raise AuthenticationFailed('Widget session expired.')
         if not widget_host_matches(request, install):
             raise PermissionDenied('Widget is not available here.')
-        project, portal = get_request_project_and_portal_settings(request, project_uuid)
         visitor = WidgetVisitor(data['visitor'], install, data['policy'])
-        if not project or not widget_policy_is_current(visitor, project, portal):
+        if not widget_policy_is_current(visitor, project, portal):
             raise AuthenticationFailed('Widget session expired.')
         if not cache.touch(key, min(remaining, IDLE_TIMEOUT)):
             raise AuthenticationFailed('Widget session expired.')

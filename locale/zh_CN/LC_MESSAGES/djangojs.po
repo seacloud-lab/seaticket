@@ -8337,3 +8337,31 @@ msgstr "您的问题"
 #: frontend/src/pages/portal-widget/index.js
 msgid "Ask a question..."
 msgstr "请输入问题…"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Chat embedding"
+msgstr "聊天嵌入"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Allowed website"
+msgstr "允许嵌入的网站"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Add website"
+msgstr "添加网站"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Copy embed code"
+msgstr "复制嵌入代码"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Embed code is unavailable."
+msgstr "当前无法获取嵌入代码。"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Chat embedding requires anonymous access without password protection."
+msgstr "聊天嵌入仅适用于允许匿名访问且未开启密码保护的门户。"
+
+#: frontend/src/project/main-panel/portal-settings/chat-widget-settings/index.js
+msgid "Remove this widget installation?"
+msgstr "确定要删除这个网站的嵌入配置吗？"
