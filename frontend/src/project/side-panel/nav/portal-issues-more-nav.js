@@ -40,9 +40,9 @@ const PortalIssuesMoreNav = ({ onClick }) => {
           <CustomizeDropdownItemIcon symbol={'manage-types'} />
           <CustomizeDropdownItemText>{BAR_TYPE_CONFIG[BAR_TYPE.PORTAL_ISSUE_SUBSTATES].name}</CustomizeDropdownItemText>
         </CustomizeDropdownItem>
-        <div className="dropdown-divider"></div>
+        <CustomizeDropdownItem divider />
         <CustomizeDropdownItem onClick={() => handleItemClick(BAR_TYPE_CONFIG[BAR_TYPE.PORTAL_ISSUES_TRASH].key)}>
-          <CustomizeDropdownItemIcon symbol={'trash'} />
+          <CustomizeDropdownItemIcon symbol="delete" />
           <CustomizeDropdownItemText>{BAR_TYPE_CONFIG[BAR_TYPE.PORTAL_ISSUES_TRASH].name}</CustomizeDropdownItemText>
         </CustomizeDropdownItem>
       </CustomizeDropdownMenu>

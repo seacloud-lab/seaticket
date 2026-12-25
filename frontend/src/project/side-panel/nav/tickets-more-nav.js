@@ -40,9 +40,9 @@ const TicketsMoreNav = ({ onClick }) => {
           <CustomizeDropdownItemIcon symbol="manage-types" />
           <CustomizeDropdownItemText>{BAR_TYPE_CONFIG[BAR_TYPE.SUBSTATES].name}</CustomizeDropdownItemText>
         </CustomizeDropdownItem>
-        <div className="dropdown-divider"></div>
+        <CustomizeDropdownItem divider />
         <CustomizeDropdownItem onClick={() => handleItemClick(BAR_TYPE_CONFIG[BAR_TYPE.TRASH].key)}>
-          <CustomizeDropdownItemIcon symbol="trash" />
+          <CustomizeDropdownItemIcon symbol="delete" />
           <CustomizeDropdownItemText>{BAR_TYPE_CONFIG[BAR_TYPE.TRASH].name}</CustomizeDropdownItemText>
         </CustomizeDropdownItem>
       </CustomizeDropdownMenu>
