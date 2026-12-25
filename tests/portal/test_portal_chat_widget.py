@@ -603,6 +603,42 @@ def test_named_widget_routes_and_canonical_domains(widget, settings):
     assert accepted.status_code == 200, accepted.content
 
 
+@pytest.mark.parametrize('scheme,configured_port,host_port,origin_port,canonical_port', [
+    ('https', ':443', '', '', ''),
+    ('https', ':443', ':443', '', ''),
+    ('https', '', '', ':443', ''),
+    ('https', ':8443', ':8443', ':8443', ':8443'),
+    ('http', ':80', '', '', ''),
+])
+def test_widget_normalizes_portal_ports(
+    widget, settings, monkeypatch, scheme, configured_port, host_port, origin_port, canonical_port,
+):
+    settings.SEAQA_WEB_SERVICE_URL = f'{scheme}://{PORTAL_HOST}{configured_port}/support/'
+    settings.STATIC_URL = '/static/'
+    monkeypatch.setattr('seahub.portal.chat.widget_views.render', Mock(return_value=HttpResponse('Widget')))
+    canonical_origin = f'{scheme}://{PORTAL_HOST}{canonical_port}'
+    install, = list_chat_widgets(widget.project.uuid, widget.project.get_settings()['portal'])
+    assert f'src="{canonical_origin}/static/widget/v1/loader.js"' in install['embed_code']
+    assert f'data-frame-url="{canonical_origin}{widget.path}"' in install['embed_code']
+
+    request_options = {'secure': scheme == 'https', 'HTTP_HOST': PORTAL_HOST + host_port}
+    assert widget.client.get(widget.path, **request_options).status_code == 200
+    response = widget.client.post(
+        widget.path + 'bootstrap/', HTTP_ORIGIN=f'{scheme}://{PORTAL_HOST}{origin_port}', **request_options,
+    )
+    assert response.status_code == 200, response.content
+
+
+@pytest.mark.parametrize('origin', [
+    '', 'null', f'http://{PORTAL_HOST}', f'https://{PORTAL_HOST}:8443', f'https://{PORTAL_HOST}/',
+    f'https://{PORTAL_HOST}?key=value', f'https://user@{PORTAL_HOST}',
+])
+def test_widget_rejects_invalid_origins_after_normalization(widget, settings, origin):
+    settings.SEAQA_WEB_SERVICE_URL = f'https://{PORTAL_HOST}:443'
+    response = widget.client.post(widget.path + 'bootstrap/', secure=True, HTTP_ORIGIN=origin)
+    assert response.status_code == 403
+
+
 @pytest.mark.parametrize('static_url,loader_url', [
     ('/support/static/', f'https://{PORTAL_HOST}/support/static/widget/v1/loader.js'),
     ('https://assets.example.net/static/', 'https://assets.example.net/static/widget/v1/loader.js'),

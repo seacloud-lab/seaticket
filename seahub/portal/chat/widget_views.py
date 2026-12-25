@@ -8,7 +8,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from seahub.portal.chat.widget_auth import IDLE_TIMEOUT, issue_widget_token, widget_rate_limit_response
 from seahub.portal.chat.widget_config import (
-    WIDGET_ID_PATTERN, WIDGET_ROUTE_NAMES, get_install, widget_host_matches, widget_policy_allows, widget_portal_origin,
+    WIDGET_ID_PATTERN, WIDGET_ROUTE_NAMES, get_install, normalize_widget_origin, widget_host_matches,
+    widget_policy_allows, widget_portal_origin,
 )
 from seahub.portal.models import PortalDomainAlias
 from seahub.portal.utils import get_request_project_and_portal_settings
@@ -64,10 +65,11 @@ def widget_bootstrap(request, portal_alias, widget_id):
         logger.info('Widget bootstrap rejected: install=%s reason=unavailable', widget_id)
         return _no_store(JsonResponse({'error_code': 'widget_unavailable'}, status=404))
     # A browser sends its own origin here, not the embedding site's origin.
+    origin = normalize_widget_origin(request.headers.get('Origin'))
     reason = None
     if not widget_policy_allows(portal):
         reason = 'portal_policy'
-    elif request.headers.get('Origin') != widget_portal_origin(install.project_uuid):
+    elif not origin or origin != widget_portal_origin(install.project_uuid):
         reason = 'origin'
     if reason:
         logger.info('Widget bootstrap rejected: install=%s project=%s reason=%s', widget_id, install.project_uuid, reason)

@@ -17,6 +17,7 @@ WIDGET_ID_PATTERN = r'w_[A-Za-z0-9_-]{8,64}'
 WIDGET_ROUTE_NAMES = ('portal-chat-widget', 'portal-chat-widget-bootstrap')
 LEGACY_SOURCE_FIELDS = frozenset(('approval_revision', 'approved_sources'))
 MAX_INSTALLATIONS = 20
+_DEFAULT_ORIGIN_PORTS = {'http': 80, 'https': 443}
 
 
 @dataclass(frozen=True)
@@ -54,17 +55,41 @@ def get_install(project_uuid, portal, widget_id):
     return WidgetInstall(widget_id, str(project_uuid), origin)
 
 
+def normalize_widget_origin(value, *, origin_only=True):
+    if not isinstance(value, str):
+        return ''
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError:
+        return ''
+
+    default_port = _DEFAULT_ORIGIN_PORTS.get(url.scheme)
+    if default_port is None or not url.hostname or url.username is not None:
+        return ''
+
+    netloc = url.netloc.lower()
+    prefix = f'{url.scheme}://'
+    if origin_only and value.lower() != prefix + netloc:
+        return ''
+    if port is not None:
+        host = netloc.rsplit(':', 1)[0]
+        netloc = host if port == default_port else f'{host}:{port}'
+    return prefix + netloc
+
+
 def widget_portal_origin(project_uuid):
     if settings.ENABLE_PORTAL_DOMAIN:
         domain = get_preferred_portal_domain(project_uuid)
-        return f'https://{domain}' if domain else ''
-    url = urlsplit(settings.SEAQA_WEB_SERVICE_URL)
-    return f'{url.scheme}://{url.netloc}' if url.scheme in ('http', 'https') and url.hostname else ''
+        return normalize_widget_origin(f'https://{domain}') if domain else ''
+    return normalize_widget_origin(settings.SEAQA_WEB_SERVICE_URL, origin_only=False)
 
 
 def widget_host_matches(request, install):
     origin = widget_portal_origin(install.project_uuid)
-    if not origin or origin == install.allowed_origin or f'{request.scheme}://{request.get_host().lower()}' != origin:
+    if not origin or origin == install.allowed_origin:
+        return False
+    if normalize_widget_origin(f'{request.scheme}://{request.get_host()}') != origin:
         return False
     if not settings.ENABLE_PORTAL_DOMAIN:
         return True
