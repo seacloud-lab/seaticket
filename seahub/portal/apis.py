@@ -57,7 +57,8 @@ from seahub.portal.utils import PORTAL_EXTERNAL_LOGIN_CODE_TTL, PORTAL_EXTERNAL_
     PORTAL_EXTERNAL_LOGIN_VERIFY_LOCK_TTL, PORTAL_PREVIEW_TOKEN_SALT, clear_portal_external_login_code, clear_portal_external_login_state, \
     get_portal_external_login_cooldown_key, get_portal_external_login_fail_key, get_portal_external_login_lock_key, incr_portal_external_login_fail, \
     is_user_in_the_same_team, is_portal_external_login_locked, normalize_external_login_email, portal_path, get_portal_external_login_code_key, \
-    get_portal_settings, build_absolute_portal_url, can_preview_portal, get_portal_preview_username
+    get_portal_settings, build_absolute_portal_url, can_preview_portal, get_portal_preview_username, \
+    normalize_portal_external_link, validate_portal_external_link
 from seahub.portal.custom_domain import normalize_portal_custom_domain, query_dns_txt_values, validate_portal_subdomain_prefix_available, \
     CUSTOM_DOMAIN_TXT_RECORD_PREFIX, CUSTOM_DOMAIN_VERIFICATION_VALUE_PREFIX
 from seahub.utils.verify import get_random_code
@@ -2162,6 +2163,7 @@ class PortalSettingsView(APIView):
         enable_send_email = bool(portal_settings.get('enable_send_email', True))
         welcome_email_subject = portal_settings.get('welcome_email_subject') or PORTAL_WELCOME_EMAIL_SUBJECT
         welcome_email_content = portal_settings.get('welcome_email_content') or PORTAL_WELCOME_EMAIL_CONTENT
+        portal_external_link = normalize_portal_external_link(portal_settings.get('portal_external_link'))
         chat_settings = get_portal_chat_settings(project)
         password = portal_settings.get('password', '')
         if password:
@@ -2181,6 +2183,7 @@ class PortalSettingsView(APIView):
             'anonymous_chat_ip_daily_limit': chat_settings['anonymous_chat_ip_daily_limit'],
             'daily_chat_credit_limit': chat_settings['daily_chat_credit_limit'],
             'portal_home_settings': portal_home_settings,
+            'portal_external_link': portal_external_link,
             'enable_send_email': enable_send_email,
             'enable_issue_reply_email': bool(portal_settings.get('enable_issue_reply_email', True)),
             'welcome_email_subject': welcome_email_subject,
@@ -2216,6 +2219,7 @@ class PortalSettingsView(APIView):
         portal_logo = request.data.get('portal_logo')
         portal_theme_color = request.data.get('portal_theme_color')
         portal_home_settings = request.data.get('portal_home_settings')
+        portal_external_link = request.data.get('portal_external_link')
         chat_allowed_sources = request.data.get('chat_allowed_sources')
         raw_enable_send_email = request.data.get('enable_send_email')
         raw_enable_issue_reply_email = request.data.get('enable_issue_reply_email')
@@ -2284,6 +2288,12 @@ class PortalSettingsView(APIView):
                 error_msg = 'portal_home_settings invalid.'
                 return api_error(status.HTTP_400_BAD_REQUEST, error_msg)
 
+        if portal_external_link is not None:
+            try:
+                portal_external_link = validate_portal_external_link(portal_external_link)
+            except ValueError:
+                return api_error(status.HTTP_400_BAD_REQUEST, 'portal_external_link invalid.')
+
         if portal_theme_color is not None and (
             not isinstance(portal_theme_color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', portal_theme_color)
         ):
@@ -2337,6 +2347,8 @@ class PortalSettingsView(APIView):
             portal_home_settings.pop('portal_theme_color', None)
         if portal_home_settings is not None:
             portal_settings['portal_home_settings'] = portal_home_settings
+        if portal_external_link is not None:
+            portal_settings['portal_external_link'] = portal_external_link
 
         if is_password_protection_enabled:
             if password:

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Button } from 'reactstrap';
 import classnames from 'classnames';
-import { CustomizeTabs, IconButton } from '@/components';
+import { CustomizeTabs, Icon, IconButton } from '@/components';
 import Account from '@/components/account';
 import ExternalUserAccount from '@/components/account/external-user-account';
 import { gettext } from '@/constants';
@@ -15,7 +15,7 @@ import './index.css';
 
 const { isExternalUser, isPortalDomain } = window.app.pageOptions;
 
-const TopBar = ({ isEditMode, activePage, onPageChange, isAnonymous, canAccessIssues, canAccessEmails, portalName, portalLogo }) => {
+const TopBar = ({ isEditMode, activePage, onPageChange, isAnonymous, canAccessIssues, canAccessEmails, portalName, portalLogo, externalLink = '' }) => {
   const [isShowMobileMenu, setIsShowMobileMenu] = useState(false);
   const topBarRef = useRef(null);
   const primaryTabs = getPrimaryTabs({ isAnonymous, canAccessIssues, canAccessEmails });
@@ -60,12 +60,23 @@ const TopBar = ({ isEditMode, activePage, onPageChange, isAnonymous, canAccessIs
             <img src={logo} alt="" />
             <h3 className="text-truncate" title={name}>{name}</h3>
           </div>
-          <div className="seaqa-portal-top-bar-tabs d-flex justify-content-center">
+          <div className="seaqa-portal-top-bar-tabs d-flex justify-content-center align-items-center">
             <CustomizeTabs
               tabs={primaryTabs}
               value={activePrimaryTab}
               onChange={onPrimaryTabChange}
             />
+            {externalLink && (
+              <a
+                className="seaqa-portal-top-bar-link"
+                href={externalLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span className="text-truncate">{gettext('Official website')}</span>
+                <Icon symbol="open-in-new-tab" className="seaqa-portal-top-bar-link-icon" />
+              </a>
+            )}
           </div>
           <div className="seaqa-portal-top-bar-account">
             {/* Mobile menu toggle button */}
@@ -101,6 +112,18 @@ const TopBar = ({ isEditMode, activePage, onPageChange, isAnonymous, canAccessIs
                 {tab.label}
               </div>
             ))}
+            {externalLink && (
+              <a
+                className="seaqa-portal-top-bar-mobile-menu-item seaqa-portal-top-bar-mobile-menu-link"
+                href={externalLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setIsShowMobileMenu(false)}
+              >
+                <span className="text-truncate">{gettext('Official website')}</span>
+                <Icon symbol="open-in-new-tab" className="seaqa-portal-top-bar-link-icon" />
+              </a>
+            )}
           </div>
         )}
       </div>

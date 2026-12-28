@@ -10,6 +10,7 @@ export const WELCOME_EMAIL_CONTENT_MAX_LENGTH = 1000;
 export const PORTAL_DEFAULT_SETTINGS = {
   portal_name: gettext('Support portal'),
   portal_logo: `${mediaUrl}img/portal-logo.png`,
+  portal_external_link: '',
 
   allow_anonymous: false,
   enable_password_protection: false,

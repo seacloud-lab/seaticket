@@ -8390,3 +8390,24 @@ msgstr ""
 #: frontend/src/utils/validate/name.js:15
 msgid "Name cannot contain backslash"
 msgstr ""
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:29
+msgid "Please enter a valid URL."
+msgstr ""
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:76
+msgid "Header navigation"
+msgstr ""
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:81
+msgid "Add a link to the official website in the portal header navigation. It opens in a new tab."
+msgstr ""
+
+#: frontend/src/project/main-panel/portal-settings/external-link-settings/index.js:84
+msgid "Official website URL"
+msgstr ""
+
+#: frontend/src/portal/top-bar/index.js:76
+#: frontend/src/portal/top-bar/index.js:123
+msgid "Official website"
+msgstr ""

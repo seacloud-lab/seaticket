@@ -73,6 +73,7 @@
             portalLogo: '{{ portal.portal_logo|escapejs }}',
             portalThemeColor: '{{ portal.portal_theme_color|default:"#ff8000"|escapejs }}',
             portalHomeSettings: '{{ portal_home_settings_json|default:"{}"|escapejs }}',
+            portalExternalLink: '{{ portal.portal_external_link|escapejs }}',
             isPortalDomain: {% if is_portal_domain %}true{% else %}false{% endif %},
             portalBaseUrl: '{{ portal_base_url|escapejs }}',
         }

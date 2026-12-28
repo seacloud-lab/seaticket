@@ -356,6 +356,38 @@ def test_portal_view_sets_portal_domain_context(factory, real_project):
 
 
 @pytest.mark.django_db
+def test_portal_view_passes_external_link_context(factory, real_project):
+    enable_portal(real_project, allow_anonymous=True)
+    settings_dict = json.loads(real_project.settings)
+    settings_dict['portal']['portal_external_link'] = ' https://example.com/help '
+    real_project.settings = json.dumps(settings_dict)
+    real_project.save(update_fields=['settings'])
+    request = factory.get(f'/portal/{real_project.uuid}/')
+    request.session = {}
+    request.user = SimpleNamespace(username='', is_authenticated=False)
+
+    captured = {}
+
+    def fake_render(_request, template, context):
+        captured['template'] = template
+        captured['context'] = context
+        return HttpResponse('ok')
+
+    import seahub.portal.views as portal_views
+
+    original_render = portal_views.render
+    portal_views.render = fake_render
+    try:
+        response = portal_view(request, str(real_project.uuid))
+    finally:
+        portal_views.render = original_render
+
+    assert response.status_code == 200
+    assert captured['template'] == 'portal_view_react.html'
+    assert captured['context']['portal']['portal_external_link'] == 'https://example.com/help'
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     ('customer_status', 'expected_can_access_issues'),
     [

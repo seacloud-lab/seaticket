@@ -8,6 +8,7 @@ import { normalizeHomePageStyle } from '@/portal/main-panel/home/utils';
 import SettingPanel from '@/portal/setting-panel';
 import ResourceDialogsProvider from '@/project/components/resource-dialogs-provider';
 import { DataProvider } from '@/project/hooks';
+import { normalizePortalExternalLinkUrl } from '@/utils/portal-external-link';
 import { portalAPI } from './api';
 import { PORTAL_PAGE } from './constants';
 import LeftBar from './left-bar';
@@ -18,8 +19,10 @@ import TopBar from './top-bar';
 import './portal.css';
 
 const {
-  projectUuid, isEditMode, projectName, portalName, portalLogo, portalThemeColor: initialPortalThemeColor, isAnonymous, workspaceID, isExternalUser, isPreviewUser, canAccessIssues, canAccessEmails, portalHomeSettings,
+  projectUuid, isEditMode, projectName, portalName, portalLogo, portalThemeColor: initialPortalThemeColor, isAnonymous, workspaceID, isExternalUser, isPreviewUser, canAccessIssues, canAccessEmails, portalHomeSettings, portalExternalLink,
 } = window.app.pageOptions;
+
+const externalLink = normalizePortalExternalLinkUrl(portalExternalLink);
 
 const Portal = () => {
   const [isLoading, setLoading] = useState(true);
@@ -169,6 +172,7 @@ const Portal = () => {
                   canAccessEmails={canAccessEmails}
                   portalName={currentPortalName}
                   portalLogo={currentPortalLogo}
+                  externalLink={externalLink}
                 />
                 <MainPanel
                   isEditMode={isEditMode}
