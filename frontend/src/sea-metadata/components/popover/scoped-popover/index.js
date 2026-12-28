@@ -1,6 +1,9 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import classnames from 'classnames';
 import CustomizePopover from '@/components/customize-popover';
-import { useSeaMetadataContext } from '../../context-provider';
+import { useSeaMetadataContext } from '../../../context-provider';
+
+import './index.css';
 
 export const hasScopedSelector = (context, selector) => {
   const doc = context.root?.ownerDocument;
@@ -17,7 +20,7 @@ export const isPopoverKeyEvent = (event, popover) => {
   return !event.defaultPrevented && (!source || source === popover);
 };
 
-export const ScopedPopoverContent = forwardRef(({ children, target, ...props }, ref) => {
+export const ScopedPopoverContent = forwardRef(({ children, target, className, ...props }, ref) => {
   const context = useSeaMetadataContext();
   const [popover, setPopover] = useState(null);
   useImperativeHandle(ref, () => popover, [popover]);
@@ -44,7 +47,17 @@ export const ScopedPopoverContent = forwardRef(({ children, target, ...props }, 
   }, [popover]);
 
   return (
-    <div {...props} ref={setPopover} data-sea-metadata-instance={context.id} data-sea-metadata-popover="" tabIndex={-1} onClickCapture={keepFocus}>{children}</div>
+    <div
+      {...props}
+      className={classnames('sea-metadata-popover-content', className)}
+      ref={setPopover}
+      data-sea-metadata-instance={context.id}
+      data-sea-metadata-popover=""
+      tabIndex={-1}
+      onClickCapture={keepFocus}
+    >
+      {children}
+    </div>
   );
 });
 
