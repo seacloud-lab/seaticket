@@ -8,7 +8,8 @@ export const hasApplicableChanges = (message) => {
     !(message.isApplied) &&
     (
       message.suggestions.length > 0 ||
-      (Array.isArray(message.removedSuggestionIds) && message.removedSuggestionIds.length > 0)
+      (Array.isArray(message.removedSuggestionIds) && message.removedSuggestionIds.length > 0) ||
+      (message.phaseOutputs && Object.keys(message.phaseOutputs).length > 0)
     )
   );
 };
@@ -23,6 +24,7 @@ export const markDraftVersionApplied = (messages, versionId, suggestions) => {
     ...message,
     ...(suggestions ? { suggestions } : {}),
     removedSuggestionIds: [],
+    phaseOutputs: {},
     isApplied: true,
   } : message);
 };
