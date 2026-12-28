@@ -23,6 +23,19 @@
   margin-bottom: 0;
 }
 
+.seaqa-ai-reply--compact .seaqa-ai-chat-customize-definition:not(.seaqa-ai-chat-customize-more-definition) {
+  min-width: min(136px, calc(100% - 8px));
+}
+
+.seaqa-ai-reply--compact .sf-image {
+  max-width: 100%;
+  height: auto;
+}
+
+.seaqa-ai-reply--compact div:has(> .sf-table-container) {
+  overflow-x: auto;
+}
+
 .seaqa-ai-ask-message-sources,
 .seaqa-ai-ask-message-sources .seaqa-ai-ask-message-sources-container {
   display: flex;

@@ -21,9 +21,9 @@ const serializeAttachments = (attachments) => {
   return attachments.map(({ to_json, ...attachment }) => attachment);
 };
 
-export const AIChatToolsProvider = ({ projectUuid, workspaceID, projectName, children }) => {
+export const AIChatToolsProvider = ({ projectUuid, workspaceID, projectName, children, allowAttachmentTransfer = true }) => {
   const [attachments, updateAttachments] = useState([]);
-  const [attachmentChannelName] = useState(getAttachmentChannelName);
+  const [attachmentChannelName] = useState(() => allowAttachmentTransfer ? getAttachmentChannelName() : null);
 
   const attachmentChannelMessenger = useMemo(() => {
     if (!attachmentChannelName) return null;

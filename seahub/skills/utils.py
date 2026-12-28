@@ -3,6 +3,7 @@ import json
 import re
 
 import yaml
+from django.db import transaction
 
 from seahub.project.models import Projects
 from seahub.project.constants import merge_project_settings_defaults
@@ -157,7 +158,9 @@ def _get_disabled_builtin_skills(project):
     return [name for name in disabled if isinstance(name, str) and name]
 
 
+@transaction.atomic
 def _set_builtin_skill_enabled(project, skill_name, enabled):
+    project.settings = Projects.objects.select_for_update().values_list('settings', flat=True).get(pk=project.pk)
     project_settings = _get_project_settings(project)
     skills_settings = project_settings.get('skills') or {}
     disabled_set = set(_get_disabled_builtin_skills(project))

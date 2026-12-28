@@ -2,6 +2,7 @@ import React from 'react';
 import { CenteredLoading } from '@/components';
 import TopBar from '../top-bar';
 import ChatSettings from './chat-settings';
+import ChatWidgetSettings from './chat-widget-settings';
 import CustomDomainSettings from './custom-domain-settings';
 import CustomUrlSettings from './custom-url-settings';
 import DomainSettings from './domain-settings';
@@ -33,6 +34,7 @@ const PortalSettings = ({ title }) => {
             <CustomUrlSettings />
           )}
           <ChatSettings />
+          <ChatWidgetSettings />
           <EmailNotificationsSettings />
         </div>
       )}

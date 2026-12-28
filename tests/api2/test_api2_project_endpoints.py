@@ -339,7 +339,8 @@ class TestProjectView:
         settings_data = json.loads(project.settings)
         assert settings_data['portal']['portal_home_settings'] == replacement
 
-    def test_put_rejects_portal_password_write(self, factory, project_creator, real_project):
+    @pytest.mark.parametrize('field, value', [('password', 'plain-text-password'), ('chat_widgets', {})])
+    def test_put_rejects_updates_owned_by_portal_settings(self, factory, project_creator, real_project, field, value):
         project = real_project
         existing_settings = {'portal': {'enable_portal': True}}
         project.settings = json.dumps(existing_settings)
@@ -348,7 +349,7 @@ class TestProjectView:
             f'/api/v1/workspace/{project.workspace.id}/project/',
             data={
                 'name': project.name,
-                'settings': json.dumps({'portal': {'password': 'plain-text-password'}}),
+                'settings': json.dumps({'portal': {field: value}}),
             },
             format='multipart',
         )

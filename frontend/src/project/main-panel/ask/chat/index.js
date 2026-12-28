@@ -10,13 +10,14 @@ import ChatHistory from '../chat-history';
 import ChatInput from '../chat-input';
 import { Thinking } from '../components';
 import { ASK_PAGE_SLUG_ID, CHAT_MESSAGE_TYPE } from '../constants';
-import { useAskPage, useSessions, useDocuments } from '../hooks';
+import { AIChatToolsProvider, DocumentsProvider, useAskPage, useSessions, useDocuments } from '../hooks';
 import { ChatMessage, ChatSession } from '../models';
 import { initMessages } from '../utils';
+import { createReplyDraft, receiveChatReply } from './reply';
 
 import './index.css';
 
-const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allowedAttachmentSources, canSelectModel, enableSkills = true, skillCommands = [], api, renderOperation, customHeaderTitle, usePublicSourceLinks = false }) => {
+const ManagedChat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allowedAttachmentSources, canSelectModel, enableSkills = true, skillCommands = [], api, renderOperation, customHeaderTitle, usePublicSourceLinks = false }) => {
   const [isReply, setReply] = useState(false);
   const [loading, setLoading] = useState(true);
   const [chatHistories, setChatHistories] = useState([]);
@@ -202,16 +203,7 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
           isUserSpeak: true,
         }));
         if (running_task_is_stream) {
-          const newChatData = {
-            [CHAT_MESSAGE_TYPE.AI_REPLY]: streamed_data?.answer || '',
-            [CHAT_MESSAGE_TYPE.SOURCES]: [],
-            [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: 'disabled',
-          };
-          messages.push(new ChatMessage({
-            id: 'typing',
-            message: newChatData,
-            type: CHAT_MESSAGE_TYPE.GROUP
-          }));
+          messages.push(createReplyDraft({ answer: streamed_data?.answer || '' }));
           setReply(false);
         }
       }
@@ -286,219 +278,70 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
         return;
       }
       setReply(false);
-      let newChatHistories = chatHistories.slice(0);
-
-      const _onError = (chatHistories, error) => {
-        const errorMessage = error ? Utils.getErrorMsg(error) : gettext('Error');
-        let _newChatHistories = chatHistories.slice(0);
-        _newChatHistories.push(new ChatMessage({
-          message: { [CHAT_MESSAGE_TYPE.TEXT]: errorMessage },
-          type: CHAT_MESSAGE_TYPE.ERROR
-        }));
-        updateChatHistories(_newChatHistories, false);
+      const lastMessage = chatHistories[chatHistories.length - 1];
+      const previousDraft = lastMessage?._id === 'typing' ? lastMessage : null;
+      const history = previousDraft ? chatHistories.slice(0, -1) : chatHistories;
+      const finish = () => {
         modifyLocalSession(reply_session_id, { running_task: false });
         callback && callback(reply_session_id);
       };
+      const showError = error => {
+        const errorMessage = error ? Utils.getErrorMsg(error) : gettext('Error');
+        const errorMessageEntry = new ChatMessage({
+          message: { [CHAT_MESSAGE_TYPE.TEXT]: errorMessage },
+          type: CHAT_MESSAGE_TYPE.ERROR
+        });
+        updateChatHistories([...history, errorMessageEntry], false);
+      };
 
-      if (error) {
-        _onError(newChatHistories, error);
+      if (error || !res?.ok) {
+        showError(error);
+        finish();
         return;
       }
 
-      if (!res.ok) {
-        _onError(newChatHistories);
-        return;
-      }
-
-      const _updateChatHistories = (chatHistories, _data, _message_id_prefix = '') => {
-        const _chatHistories = chatHistories.slice(0);
-        const { ai_reply = '', sources = [], user_message_id: userMessageId, ai_reply_message_id: aiReplyMessageId, attachments } = _data;
-        const messageIndex = _chatHistories.findIndex(c => c._id === aiReplyMessageId);
-        if (messageIndex > -1) return;
-        let newChatData = {
-          [CHAT_MESSAGE_TYPE.AI_REPLY]: ai_reply,
-          [CHAT_MESSAGE_TYPE.SOURCES]: sources,
-          [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: _data.thought_process,
-        };
-        let lastChatHistory = chatHistories[_chatHistories.length - 1];
-        if (lastChatHistory) {
-          lastChatHistory.message = {
-            ...lastChatHistory.message,
-            [CHAT_MESSAGE_TYPE.ATTACHMENTS]: attachments,
-          };
-          lastChatHistory._id = userMessageId;
-          _chatHistories[_chatHistories.length - 1] = lastChatHistory;
-        }
-        _chatHistories.push(new ChatMessage({
-          _id: _message_id_prefix + aiReplyMessageId,
-          message: newChatData,
-          type: CHAT_MESSAGE_TYPE.GROUP
-        }));
-        updateChatHistories(_chatHistories, false);
-      };
-      let fullText = '';
-
-      let _newChatHistories = newChatHistories.slice(0);
-
-      const newChatData = {
-        [CHAT_MESSAGE_TYPE.AI_REPLY]: '',
-        [CHAT_MESSAGE_TYPE.SOURCES]: [],
-        [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: 'disabled',
-      };
-      let chatMessage = new ChatMessage({
-        id: 'typing',
-        message: newChatData,
-        type: CHAT_MESSAGE_TYPE.GROUP
-      });
-      const lastMessage = _newChatHistories[_newChatHistories.length - 1];
-      if (lastMessage && lastMessage?.id === 'typing') {
-        chatMessage = lastMessage;
-        fullText = lastMessage.message[CHAT_MESSAGE_TYPE.AI_REPLY] || '';
-      }
-      _newChatHistories.push(chatMessage);
-
-      const _onMessage = ({ status, answer, results }, { done = false } = {}) => {
-
-        if (answer) {
-          fullText += (answer || '');
-          _newChatHistories = _newChatHistories.slice(0);
-          let lastChatMessage = _newChatHistories[_newChatHistories.length - 1];
-          lastChatMessage = {
-            ...lastChatMessage,
-            message: {
-              [CHAT_MESSAGE_TYPE.TEXT]: '',
-              [CHAT_MESSAGE_TYPE.AI_REPLY]: fullText,
-              [CHAT_MESSAGE_TYPE.SOURCES]: [],
-              [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: 'disabled',
-            }
-          };
-          _newChatHistories[_newChatHistories.length - 1] = lastChatMessage;
-          updateChatHistories(_newChatHistories, false);
-        }
-
-        if (status && status.type) {
-          _newChatHistories = _newChatHistories.slice(0);
-          let lastChatMessage = _newChatHistories[_newChatHistories.length - 1];
-          lastChatMessage = {
-            ...lastChatMessage,
-            message: {
-              [CHAT_MESSAGE_TYPE.TEXT]: status?.type + (status?.detail ? ` (${status?.detail})` : ''),
-              [CHAT_MESSAGE_TYPE.SOURCES]: [],
-              [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: 'disabled',
-            }
-          };
-          _newChatHistories[_newChatHistories.length - 1] = lastChatMessage;
-          updateChatHistories(_newChatHistories, false);
-        }
-
-        if (results) {
-          _newChatHistories = _newChatHistories.slice(0, -1);
-          _updateChatHistories(_newChatHistories, results);
-          triggerTitleGeneration(reply_session_id, results.ai_reply || fullText);
-        }
-
-        if (done) {
-          modifyLocalSession(reply_session_id, { running_task: false });
-          callback && callback(reply_session_id);
-        }
-      };
-
-      const _processLines = (lines, done = false) => {
-        const messages = [];
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const dataStr = line.substring(6).trim();
-
-            if (dataStr === '[DONE]') {
-              _onMessage({}, { done: true });
-              return messages;
-            }
-            if (dataStr) {
-              try {
-                const data = JSON.parse(dataStr);
-                messages.push(data);
-                _onMessage(data, { done });
-              } catch (e) {
-                // eslint-disable-next-line no-console
-                console.warn('Failed to parse JSON from EventStream:', dataStr, e);
-                const data = { raw: dataStr };
-                messages.push(data);
-                _onMessage(data, { done });
-              }
-            }
-          } else if (line.startsWith('event: ')) {
-            const eventName = line.substring(7).trim();
-            _onMessage({ event: eventName }, { done });
+      let hasResult = false;
+      receiveChatReply(res, {
+        initialAnswer: previousDraft?.message[CHAT_MESSAGE_TYPE.AI_REPLY],
+        showStatus: true,
+        onDraft: draft => {
+          if (!hasResult && currentSessionId.current === reply_session_id) {
+            updateChatHistories([...history, draft], false);
           }
-        }
-        return messages;
-      };
-
-      const _processBuffer = (buffer) => {
-        if (buffer.trim()) {
-          const lines = buffer.split('\n');
-          return _processLines(lines, true);
-        }
-        return [];
-      };
-
-      const _createEventStreamReader = (readableStream) => {
-        if (!readableStream || !readableStream.getReader) {
-          // eslint-disable-next-line no-console
-          console.error('Invalid readable stream');
-          return null;
-        }
-        const reader = readableStream.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let buffer = '';
-        return {
-          readNext: async () => {
-            try {
-              const { done, value } = await reader.read();
-              if (done) {
-                _processBuffer(buffer);
-                return { done: true };
-              }
-              buffer += decoder.decode(value, { stream: true });
-              const lines = buffer.split('\n');
-              buffer = lines.pop() || '';
-              const messages = _processLines(lines);
-              return { done: false, messages };
-            } catch (error) {
-              _onError(_newChatHistories.slice(0, -1), error);
-              throw error;
-            }
-          },
-
-          cancel: () => {
-            reader.cancel();
-          },
-
-          [Symbol.asyncIterator]: function () {
-            const self = this;
-            return {
-              next: async () => {
-                const result = await self.readNext();
-                if (result.done) {
-                  return { done: true };
-                }
-                return { done: false, value: result.messages };
-              }
+        },
+        onResult: (result, answer) => {
+          if (hasResult) return;
+          hasResult = true;
+          const { ai_reply = '', sources = [], user_message_id: userMessageId, ai_reply_message_id: aiReplyMessageId, attachments } = result;
+          triggerTitleGeneration(reply_session_id, ai_reply || answer);
+          if (currentSessionId.current !== reply_session_id || history.some(message => message._id === aiReplyMessageId)) return;
+          const nextHistory = history.slice(0);
+          const lastIndex = nextHistory.length - 1;
+          if (lastIndex >= 0) {
+            const last = nextHistory[lastIndex];
+            nextHistory[lastIndex] = {
+              ...last,
+              _id: userMessageId ?? last._id,
+              message: {
+                ...last.message,
+                [CHAT_MESSAGE_TYPE.ATTACHMENTS]: attachments ?? last.message[CHAT_MESSAGE_TYPE.ATTACHMENTS],
+              },
             };
           }
-        };
-      };
-
-      const reader = _createEventStreamReader(res.body,);
-
-      const readNext = async () => {
-        const result = await reader.readNext();
-        if (!result.done) {
-          readNext();
-        }
-      };
-      readNext();
+          nextHistory.push(new ChatMessage({
+            id: aiReplyMessageId,
+            message: {
+              [CHAT_MESSAGE_TYPE.AI_REPLY]: ai_reply,
+              [CHAT_MESSAGE_TYPE.SOURCES]: sources,
+              [CHAT_MESSAGE_TYPE.THOUGHT_PROCESS]: result.thought_process,
+            },
+            type: CHAT_MESSAGE_TYPE.GROUP,
+          }));
+          updateChatHistories(nextHistory, false);
+        },
+      }).catch(error => {
+        if (!hasResult && currentSessionId.current === reply_session_id) showError(error);
+      }).finally(finish);
     });
     return () => {
       unsubscribeAIReply();
@@ -517,32 +360,78 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
   const isNewChat = sessionId === ASK_PAGE_SLUG_ID.NEW;
 
   return (
-    <div className={classnames('seaqa-ai-ask-wrapper', { 'empty': isEmpty && isNewChat, 's': isSmall, 'has-header': !isNewChat })} ref={wrapperRef}>
+    <ChatView
+      wrapperRef={wrapperRef}
+      contentRef={chatHistoryContentRef}
+      inputRef={messageInputRef}
+      inputProps={{ readOnly, projectUuid, allowedAttachmentSources, canSelectModel, enableSkills, skillCommands, sendMessage, clearContext, resetClearContext, api }}
+      chatHistories={chatHistories}
+      projectUuid={projectUuid}
+      projectName={projectName}
+      workspaceID={workspaceID}
+      settings={settings}
+      usePublicSourceLinks={usePublicSourceLinks}
+      loading={loading}
+      isReply={isReply}
+      isNewChat={isNewChat}
+      isSmall={isSmall}
+      operationContent={operationContent}
+      header={!isNewChat && (
+        <ChatHeader
+          isReply={_isReply}
+          readOnly={readOnly}
+          hasHistoryMessages={!isEmpty}
+          session={session}
+          isEmpty={isEmpty}
+          toggleClearContext={toggleClearContext}
+          customHeaderTitle={customHeaderTitle}
+        />
+      )}
+      footer={isSharedByOther && !session?.running_task && startChatFromConversation ? (
+        <div className="seaqa-ai-ask-shared-readonly-footer">
+          <SecondaryBtn
+            icon={isStartingChatFromConversation ? 'loading' : 'copy'}
+            text={gettext('Start a new chat from this conversation')}
+            doing={isStartingChatFromConversation}
+            onClick={handleStartChatFromConversation}
+          />
+        </div>
+      ) : null}
+    />
+  );
+};
+
+const ChatView = ({
+  wrapperRef, bodyRef, contentRef, inputRef, inputProps, chatHistories, loading, isReply,
+  isNewChat, isSmall, operationContent, header, footer, notice,
+  projectUuid, projectName, workspaceID, settings, usePublicSourceLinks,
+  embedded = false, resolveImage, thinking = isReply,
+}) => {
+  const isEmpty = chatHistories.length === 0 && !loading;
+  return (
+    <div className={classnames('seaqa-ai-ask-wrapper', {
+      'empty': isEmpty && isNewChat, 's': isSmall, 'has-header': !!header,
+      'seaqa-ai-ask-wrapper--embedded': embedded,
+    })} ref={wrapperRef}>
       {operationContent && (
         <div className="chat-header-operation-wrapper">{operationContent}</div>
       )}
-      {!isNewChat && (
+      {header && (
         <div className="seaqa-ai-ask-chats-header">
-          <ChatHeader
-            isReply={_isReply}
-            readOnly={readOnly}
-            hasHistoryMessages={!isEmpty}
-            session={session}
-            isEmpty={isEmpty}
-            toggleClearContext={toggleClearContext}
-            customHeaderTitle={customHeaderTitle}
-          />
+          {header}
         </div>
       )}
-      <div className="seaqa-ai-ask-chats-body">
-        <div className={classnames('seaqa-ai-ask-chats', { 'pb-0': isEmpty, 'justify-content-center': isEmpty && !isNewChat })} ref={chatHistoryContentRef}>
+      <div className="seaqa-ai-ask-chats-body" ref={bodyRef} role={embedded ? 'log' : undefined} aria-label={embedded ? gettext('Messages') : undefined}>
+        <div className={classnames('seaqa-ai-ask-chats', { 'pb-0': isEmpty && !embedded, 'justify-content-center': isEmpty && !isNewChat })} ref={contentRef}>
           {isEmpty && (
             <div className="seaqa-ai-ask-chats-tip">
               <Icon symbol="chat-decoration" className="seaqa-ai-ask-chats-tip-icon" />
               <div className="seaqa-ai-ask-chats-tip-title">{gettext('How can I help you?')}</div>
-              <div className="seaqa-ai-ask-chats-tip-description">
-                {gettext('You can say "Help solve the following issue: <issue description>" to let AI solve the issue by searching knowledge bases.')}
-              </div>
+              {!embedded && (
+                <div className="seaqa-ai-ask-chats-tip-description">
+                  {gettext('You can say "Help solve the following issue: <issue description>" to let AI solve the issue by searching knowledge bases.')}
+                </div>
+              )}
             </div>
           )}
           {!loading && chatHistories.map((chat, chatIndex) => {
@@ -554,44 +443,102 @@ const Chat = ({ sessionId, projectUuid, settings, projectName, workspaceID, allo
                 projectUuid={projectUuid}
                 projectName={projectName}
                 workspaceID={workspaceID}
+                embedded={embedded}
+                displayOperations={!embedded}
                 usePublicSourceLinks={usePublicSourceLinks}
+                resolveImage={resolveImage}
               />
             );
           })}
-          {!loading && isReply && (<Thinking />)}
+          {!loading && thinking && (<Thinking />)}
           {loading && (<CenteredLoading className="flex-1" />)}
         </div>
       </div>
       <div className="seaqa-ai-ask-chats-footer">
-        {isSharedByOther && !session?.running_task && startChatFromConversation ? (
-          <div className="seaqa-ai-ask-shared-readonly-footer">
-            <SecondaryBtn
-              icon={isStartingChatFromConversation ? 'loading' : 'copy'}
-              text={gettext('Start a new chat from this conversation')}
-              doing={isStartingChatFromConversation}
-              onClick={handleStartChatFromConversation}
-            />
-          </div>
-        ) : (
+        {notice && <div className="seaqa-ai-ask-chats-notice">{notice}</div>}
+        {footer || (
           <ChatInput
-            ref={messageInputRef}
-            isReply={_isReply}
-            readOnly={readOnly}
-            projectUuid={projectUuid}
+            ref={inputRef}
+            isReply={loading || isReply}
             placeholder={isEmpty ? undefined : ''}
-            allowedAttachmentSources={allowedAttachmentSources}
-            canSelectModel={canSelectModel}
-            enableSkills={enableSkills}
-            skillCommands={skillCommands}
-            sendMessage={sendMessage}
-            clearContext={clearContext}
-            resetClearContext={resetClearContext}
-            api={api}
+            {...inputProps}
           />
         )}
       </div>
     </div>
   );
+};
+
+const EmbeddedChat = ({ conversation }) => {
+  const {
+    messages, onMessagesChange, inputRef, sendMessage, readOnly, inputLabel, placeholder, maxLength,
+    isReply, notice, resolveImage,
+  } = conversation;
+  const [pending, setPending] = useState('');
+  const [draft, setDraft] = useState(null);
+  const bodyRef = useRef(null);
+  const history = useMemo(() => initMessages(messages).map((message, index) => ({
+    ...message, _id: String(messages[index].id),
+  })), [messages]);
+  const histories = [...history];
+  if (pending) {
+    histories.push(new ChatMessage({
+      id: 'pending-question', message: { [CHAT_MESSAGE_TYPE.TEXT]: pending }, isUserSpeak: true,
+    }));
+  }
+  if (draft) histories.push(draft);
+
+  useEffect(() => {
+    const element = bodyRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [history, pending, draft]);
+
+  const handleSend = input => sendMessage(input, async (query, requestReply) => {
+    inputRef.current?.clearInput();
+    setPending(query);
+    try {
+      await receiveChatReply(await requestReply(), {
+        requireSavedResult: true,
+        onDraft: setDraft,
+        onResult: result => onMessagesChange(previous => [
+          ...previous,
+          { id: result.user_message_id || `q-${result.ai_reply_message_id}`, role: 'user', content: query },
+          { id: result.ai_reply_message_id, role: 'assistant', content: result.ai_reply, sources: result.sources },
+        ]),
+      });
+    } finally {
+      setPending('');
+      setDraft(null);
+    }
+  });
+
+  return (
+    <AIChatToolsProvider allowAttachmentTransfer={false}>
+      <DocumentsProvider>
+        <ChatView
+          embedded
+          isNewChat={!histories.length}
+          chatHistories={histories}
+          inputRef={inputRef}
+          bodyRef={bodyRef}
+          isReply={isReply}
+          thinking={isReply && !!pending && !draft}
+          notice={notice}
+          usePublicSourceLinks
+          resolveImage={resolveImage}
+          inputProps={{
+            embedded: true, allowedAttachmentSources: [], canSelectModel: false, enableSkills: false,
+            readOnly, sendMessage: handleSend, placeholder, inputLabel, maxLength,
+          }}
+        />
+      </DocumentsProvider>
+    </AIChatToolsProvider>
+  );
+};
+
+const Chat = ({ conversation, ...props }) => {
+  if (conversation) return <EmbeddedChat conversation={conversation} />;
+  return <ManagedChat {...props} />;
 };
 
 export default Chat;

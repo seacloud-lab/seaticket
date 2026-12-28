@@ -1,0 +1,24 @@
+{% load i18n static %}
+{% load render_bundle from webpack_loader %}
+<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ portal_name }} - {% trans "Chat" %}</title>
+  <link rel="stylesheet" href="{{ MEDIA_URL }}css/seaqa-ui.css">
+  {% render_bundle 'portalWidget' 'css' %}
+</head>
+<body>
+  <div id="portal-widget" data-host-origin="{{ host_origin }}" data-bootstrap-url="{{ bootstrap_url }}" data-portal-name="{{ portal_name }}"></div>
+  <div id="modal-wrapper"></div>
+  <script>
+    window.app = {
+      config: { siteRoot: '{{ SITE_ROOT|escapejs }}', mediaUrl: '{{ MEDIA_URL|escapejs }}', lang: '{{ LANGUAGE_CODE|escapejs }}' },
+      pageOptions: { server: window.location.origin, isAnonymous: true }
+    };
+  </script>
+  <script src="{% static 'scripts/i18n/' %}{{ LANGUAGE_CODE }}/djangojs.js"></script>
+  {% render_bundle 'portalWidget' 'js' %}
+</body>
+</html>

@@ -217,3 +217,23 @@
   border-radius: 8px;
   box-shadow: 0px 6px 14px 0px rgba(0, 0, 0, 0.10);
 }
+
+.seaqa-ai-ask-chat-input-wrapper--embedded .seaqa-ai-ask-chat-input-container {
+  padding: 10px 0;
+  border-radius: 8px;
+}
+
+.seaqa-ai-ask-chat-input-wrapper--embedded .seaqa-ai-ask-chat-input-container:focus-within {
+  border-color: var(--bs-input-focus-border-color);
+}
+
+.seaqa-ai-ask-chat-input-wrapper--embedded .seaqa-ai-ask-chat-input-content .message-input {
+  max-height: 100px;
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.seaqa-ai-ask-chat-input-wrapper--embedded .seaqa-ai-ask-chat-operations-container {
+  height: 38px;
+  padding-top: 6px;
+}

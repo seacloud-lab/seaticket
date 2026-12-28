@@ -6,7 +6,7 @@ import MessageBox from './message-box';
 
 import './index.css';
 
-const ChatHistory = ({ chat, settings, projectUuid, projectName, workspaceID, displayOperations = true, usePublicSourceLinks = false }) => {
+const ChatHistory = ({ chat, settings, projectUuid, projectName, workspaceID, displayOperations = true, usePublicSourceLinks = false, embedded, resolveImage }) => {
   const { _id, message, isUserSpeak, type, isApplied = false } = chat;
 
   const chatId = useMemo(() => _id || '', [_id]);
@@ -34,6 +34,8 @@ const ChatHistory = ({ chat, settings, projectUuid, projectName, workspaceID, di
         workspaceID={workspaceID}
         showOperations={showOperations}
         usePublicSourceLinks={usePublicSourceLinks}
+        embedded={embedded}
+        resolveImage={resolveImage}
       />
     </MessageBox>
   );

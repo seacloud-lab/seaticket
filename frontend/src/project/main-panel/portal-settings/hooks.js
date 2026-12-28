@@ -94,6 +94,18 @@ export const PortalSettingsProvider = ({ projectUuid, isActive, children }) => {
     });
   }, [projectUuid]);
 
+  const updateChatWidget = useCallback(change => enqueueSave(settingsSaveQueue, async () => {
+    const { data } = await portalAPI.updateSettings(projectUuid, { chat_widget: change });
+    settingsRef.current = { ...settingsRef.current, chat_widgets: data.chat_widgets };
+    committedSettingsRef.current.chat_widgets = data.chat_widgets;
+    setSettings(settingsRef.current);
+  }), [projectUuid]);
+
+  const getChatWidgetCode = useCallback(id => enqueueSave(settingsSaveQueue, async () => {
+    const { data } = await portalAPI.getSettings(projectUuid);
+    return data.chat_widgets.find(widget => widget.id === id)?.embed_code;
+  }), [projectUuid]);
+
   const reloadDomainAliasSettings = useCallback((callback) => {
     if (!isActiveRef.current) return;
     domainAliasLoadController.current?.abort();
@@ -248,6 +260,8 @@ export const PortalSettingsProvider = ({ projectUuid, isActive, children }) => {
 
       settings,
       updateSettings,
+      updateChatWidget,
+      getChatWidgetCode,
       domainAliasSettings,
       updateDomainAliasSettings,
       createPreviewToken,

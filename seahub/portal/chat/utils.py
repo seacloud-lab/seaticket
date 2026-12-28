@@ -14,6 +14,7 @@ from django.core.cache import cache
 from django.db.models import Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import StreamingHttpResponse
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.response import Response
 
@@ -266,7 +267,8 @@ def decode_portal_chat_image_token(token):
 
 def build_portal_chat_image_url(project_uuid, file_path, session_uuid, message_id, username):
     token = encode_portal_chat_image_token(project_uuid, file_path, session_uuid, message_id, username)
-    return f'/file/portal-chat-image/{project_uuid}/?token={quote(token, safe="")}'
+    path = reverse('api-v1-portal-chat-image', kwargs={'project_uuid': project_uuid})
+    return f'{path}?token={quote(token, safe="")}'
 
 
 def build_portal_chat_admin_image_url(project_uuid, file_path, session_uuid, message_id, admin_username, session_username):
@@ -322,7 +324,17 @@ def rewrite_portal_chat_admin_image_urls(project_uuid, value, session_uuid, mess
     return pattern.sub(replace, value)
 
 
-def build_portal_message_result(ai_result, project_uuid, session_uuid, message_id, query, username, attachments=None, user_evaluation=None):
+def serialize_portal_chat_message(message, project_uuid, username):
+    data = message.to_dict()
+    if data['role'] == 'assistant':
+        data['content'] = rewrite_portal_chat_image_urls(
+            project_uuid, data['content'], message.session_uuid, message.message_id, username,
+        )
+    return data
+
+
+def build_portal_message_result(ai_result, project_uuid, session_uuid, message_id, query, username,
+                                attachments=None, user_evaluation=None, raise_on_save_error=False):
     if 'ai_reply' not in ai_result:
         ai_result['ai_reply'] = ai_result.get('answer', '')
 
@@ -358,6 +370,8 @@ def build_portal_message_result(ai_result, project_uuid, session_uuid, message_i
         })
         ai_result.pop('thought_process', None)
     except Exception as e:
+        if raise_on_save_error:
+            raise
         logger.warning(f'Failure to record portal messages to db: {e}')
 
     ai_result['ai_reply'] = rewrite_portal_chat_image_urls(
@@ -388,38 +402,40 @@ def build_portal_chat_error_response(stream, ai_result, project_uuid, session_uu
     )
 
 
+def iter_portal_chat_stream_data(ai_response, *, chunk_size=None, max_line_bytes=None):
+    lines = ai_response.iter_lines() if chunk_size is None else ai_response.iter_lines(chunk_size=chunk_size)
+    for line in lines:
+        if max_line_bytes is not None and len(line) > max_line_bytes:
+            raise ValueError('Portal chat event exceeds limit.')
+        content = line.decode('utf-8')
+        yield content[5:].lstrip() if content.startswith('data:') else content
+
+
 def process_portal_stream_ai_reply(chat_task_id_info, ai_response, project_uuid, session_uuid, message_id, query, username, attachments=None):
     has_recorded_result = False
     error_msg = None
     try:
-        for line in ai_response.iter_lines():
-            if line:
-                line_str = line.decode('utf-8')
-                if not line_str.startswith('data:'):
-                    line_str = f"data: {line_str}"
-                content = line_str[len('data: '):]
-                # use if - else instead of json.loads() to avoid performance issues
-                if content.startswith('{"results": ') and content.endswith('}'):
-                    results = json.loads(content)['results']
-                    item = f'data: {json.dumps({"results": build_portal_message_result(results, project_uuid, session_uuid, message_id, query, username, attachments)})}\n\n'
-                    has_recorded_result = True
-                elif content.startswith('[ERROR: ') and content.endswith(']'):
-                    error_msg = content[1:-1]
-                    item = f'data: {json.dumps({"results": build_portal_message_result({"ai_reply": error_msg, "sources": []}, project_uuid, session_uuid, message_id, query, username, attachments)})}\n\n'
-                    has_recorded_result = True
-                else:
-                    line_str = rewrite_portal_chat_image_urls(
-                        project_uuid, line_str, session_uuid, message_id, username
-                    )
-                    if not line_str.endswith('\n\n'):
-                        line_str += '\n\n'
-                    item = line_str
-                try:
-                    yield item
-                except:  # continues to receive data even client interrupts the stream
-                    continue
-                if error_msg:
-                    raise ConnectionError(error_msg)
+        for content in iter_portal_chat_stream_data(ai_response):
+            if not content:
+                continue
+            # use if - else instead of json.loads() to avoid performance issues
+            if content.startswith('{"results": ') and content.endswith('}'):
+                results = json.loads(content)['results']
+                item = f'data: {json.dumps({"results": build_portal_message_result(results, project_uuid, session_uuid, message_id, query, username, attachments)})}\n\n'
+                has_recorded_result = True
+            elif content.startswith('[ERROR: ') and content.endswith(']'):
+                error_msg = content[1:-1]
+                item = f'data: {json.dumps({"results": build_portal_message_result({"ai_reply": error_msg, "sources": []}, project_uuid, session_uuid, message_id, query, username, attachments)})}\n\n'
+                has_recorded_result = True
+            else:
+                line = rewrite_portal_chat_image_urls(project_uuid, f'data: {content}', session_uuid, message_id, username)
+                item = line if line.endswith('\n\n') else line + '\n\n'
+            try:
+                yield item
+            except:  # continues to receive data even client interrupts the stream
+                continue
+            if error_msg:
+                raise ConnectionError(error_msg)
     except Exception as e:
         logger.exception(f'Portal streaming response is interrupted: {e}')
         if not has_recorded_result:

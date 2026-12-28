@@ -2,30 +2,30 @@ import { gettext } from '@/constants';
 import { generatorKnowledgeBaseURL } from '@/project/main-panel/knowledge-base/utils';
 import { generatorTicketURL } from '@/project/main-panel/tickets/utils';
 import { getResourceIconURL, getInternalNetworkAddress } from '@/project/utils';
-
-const isPublicHttpUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url.trim());
+import { getHttpUrl } from '@/utils/validate/url';
 
 export const formatSources = (sources, { workspaceID, projectName, usePublicSourceLinks = false } = {}) => {
   if (!Array.isArray(sources) || sources.length === 0) return [];
-  return sources.slice(0).map(source => {
-    const { type, ai_summary, connection_id, _id, title } = source;
-    let url = '';
-    if (usePublicSourceLinks) {
-      url = isPublicHttpUrl(source?.url) ? source.url.trim() : '';
-    } else {
-      url = !type || type === 'unknown' ? source?.url : getInternalNetworkAddress(type, _id, { workspaceID, projectName, connectionID: connection_id });
+  return sources.map((source, index) => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return { key: `source_${index}`, type: 'unknown', title: ' ', url: '' };
     }
-    const urlObject = url ? new URL(url) : { href: '' };
+    const { type, ai_summary, connection_id, _id, title } = source;
+    const url = usePublicSourceLinks ? source.url
+      : !type || type === 'unknown' ? source.url : getInternalNetworkAddress(type, _id, { workspaceID, projectName, connectionID: connection_id });
+    const urlObject = usePublicSourceLinks ? getHttpUrl(url) : url ? new URL(url) : null;
+    const sourceTitle = usePublicSourceLinks
+      ? (typeof title === 'string' && title.trim() ? title.replace(/[\r\n]+/g, ' ') : urlObject?.hostname) : title;
 
     return {
-      key: `${type}_${connection_id || ''}_${_id}`,
+      key: usePublicSourceLinks ? `source_${index}` : `${type}_${connection_id || ''}_${_id}`,
       _id,
       type,
       icon: getResourceIconURL(type),
-      url: urlObject.href,
+      url: urlObject?.href || '',
       connection_id,
-      title: title ? title.replaceAll('"', '\'') : ' ',
-      content: ai_summary,
+      title: sourceTitle ? sourceTitle.replaceAll('"', '\'') : ' ',
+      content: usePublicSourceLinks && typeof ai_summary !== 'string' ? '' : ai_summary,
       mtime: source?.bumped_at || source?.mtime || source?.updated_at || source?.modified_time || '',
       filename: source.filename,
       path: source.path,
@@ -52,10 +52,11 @@ export const transformMDFileToLink = (value = '', mdFiles = [], messageId) => {
 };
 
 // Render seaqa-kb-entry as a direct link to the created KB record
-export const transformKBToLink = (value, { workspaceID, projectName }) => {
+export const transformKBToLink = (value, { workspaceID, projectName, textOnly = false }) => {
   if (!value) return value;
   const kbEntryRegex = /<seaqa-kb-entry\s+id=(?:["'])(\d+)(?:["'])\s+title=(?:["'])(.*?)(?:["'])\s*\/>/g;
   return value.replace(kbEntryRegex, (match, kbId, title) => {
+    if (textOnly) return toMarkdownText(title);
     const kbUrl = generatorKnowledgeBaseURL({ kb: { _id: kbId }, workspaceID, projectName });
     return `[${title}](${kbUrl})`;
   });
@@ -72,11 +73,14 @@ const escapeMarkdownLinkTitle = (value = '') => {
   return value.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]');
 };
 
+const toMarkdownText = (title) => decodeHtmlEntities(title).replace(/[\r\n]+/g, ' ').replace(/[\\`*_{}[\]()#+\-.!<>|&~]/g, '\\$&');
+
 // Render seaqa-ticket as a direct link to the created ticket
-export const transformTicketToLink = (value, { workspaceID, projectName }) => {
+export const transformTicketToLink = (value, { workspaceID, projectName, textOnly = false }) => {
   if (!value) return value;
   const ticketEntryRegex = /<seaqa-ticket\s+id=(?:["'])(\d+)(?:["'])\s+title=(?:["'])(.*?)(?:["'])\s*\/>/g;
   return value.replace(ticketEntryRegex, (match, ticketId, title) => {
+    if (textOnly) return toMarkdownText(title);
     const ticketUrl = generatorTicketURL({ ticket: { _id: ticketId }, workspaceID, projectName });
     const decodedTitle = decodeHtmlEntities(title);
     const safeTitle = escapeMarkdownLinkTitle(decodedTitle);
@@ -117,7 +121,8 @@ export const transformReferencesToMarkdown = (value = '', sources = []) => {
       if (!linkReference) return `[Reference ${order}]`;
       const linkReferenceIncludesParentheses = linkReference.endsWith(')');
       const validLinkReference = linkReferenceIncludesParentheses ? linkReference.slice(0, -1) : linkReference;
-      const urlObject = new URL(validLinkReference);
+      const urlObject = getHttpUrl(validLinkReference);
+      if (!urlObject) return match;
       const url = urlObject.href;
       const sourceIndex = sources.findIndex(source => source.url === url);
       if (sourceIndex > -1) return `[Reference ${sourceIndex + 1}]${linkReferenceIncludesParentheses ? ')' : ''}`;
