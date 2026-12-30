@@ -132,11 +132,11 @@ export const DataProvider = ({
   children
 }) => {
   const [data, setData] = useState({ version: 0 });
-  const rowLinkVersionsRef = useRef({});
+  const metadataReadVersionsRef = useRef({});
 
-  const invalidateRowLinkReads = useCallback((tableNames) => {
+  const invalidateMetadataReads = useCallback((tableNames) => {
     new Set(tableNames.filter(Boolean)).forEach(tableName => {
-      rowLinkVersionsRef.current[tableName] = (rowLinkVersionsRef.current[tableName] || 0) + 1;
+      metadataReadVersionsRef.current[tableName] = (metadataReadVersionsRef.current[tableName] || 0) + 1;
     });
   }, []);
 
@@ -382,13 +382,12 @@ export const DataProvider = ({
 
     let func = async () => {
       let res;
-      let rowLinkVersion;
+      let readVersion;
       do {
-        rowLinkVersion = rowLinkVersionsRef.current[tableName];
+        readVersion = metadataReadVersionsRef.current[tableName];
         res = await api();
-        // Retry reads that overlap a confirmed link write, for both the cache
-        // and the returned list data. Later reads remain authoritative.
-      } while (rowLinkVersionsRef.current[tableName] !== rowLinkVersion);
+        // Retry reads that overlap a confirmed write before returning or caching them.
+      } while (metadataReadVersionsRef.current[tableName] !== readVersion);
       const records = res.data[recordsName];
       const rows = Array.isArray(records) ? records : [];
       const linkedRecords = res?.data?.linked_records || {};
@@ -609,7 +608,7 @@ export const DataProvider = ({
     };
 
     return api().then(res => {
-      invalidateRowLinkReads([table1Update?.tableName, table2Update?.tableName]);
+      invalidateMetadataReads([table1Update?.tableName, table2Update?.tableName]);
       setData(data => {
         const newData = deepcopy(data);
         _updateTableData(newData, table1Update);
@@ -619,7 +618,7 @@ export const DataProvider = ({
       });
       return res;
     });
-  }, [invalidateRowLinkReads]);
+  }, [invalidateMetadataReads]);
 
   const modifyRows = useCallback((tableName, rowsUpdate = [], api) => {
     return api().then(res => {
@@ -734,7 +733,7 @@ export const DataProvider = ({
 
   const insertRowByLink = useCallback((linkedTableName, tableName, linkedRecord, rowId, rowData, callback) => {
     if (!linkedTableName || !tableName) return;
-    invalidateRowLinkReads([linkedTableName, tableName]);
+    invalidateMetadataReads([linkedTableName, tableName]);
     setData(data => {
       const newData = initDataWithInsertRow(data, linkedTableName);
       const table = newData[tableName];
@@ -750,7 +749,7 @@ export const DataProvider = ({
         version: data.version + 1,
       };
     });
-  }, [initDataWithInsertRow, invalidateRowLinkReads]);
+  }, [initDataWithInsertRow, invalidateMetadataReads]);
 
   const restoreRows = useCallback((tableName, rowIds = []) => {
     if (!tableName) return;
@@ -831,6 +830,7 @@ export const DataProvider = ({
       modifyLocalRow,
       modifyRows,
       modifyLocalRows,
+      invalidateMetadataReads,
       deleteRow,
       deleteRows,
       restoreRows,

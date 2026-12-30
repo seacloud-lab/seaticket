@@ -42,7 +42,7 @@ const TableViewToolbar = ({
 
   const operationContent = (
     <>
-      {tools.includes(VIEW_TOOL.FILTERS) && (
+      {tools.includes(VIEW_TOOL.FILTERS) && view.filters_enabled !== false && (
         <FilterSetter
           wrapperClass="sea-metadata-view-tool-filter"
           target={`${context.id}-sea-metadata-filter-popover`}

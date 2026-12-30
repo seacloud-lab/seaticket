@@ -17,6 +17,9 @@ import {
   PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME,
 } from '../../constants';
 import SidePanelKnowledgeGap from './side-panel-knowledge-gap';
+import { buildKnowledgeGapFilters, hasInvalidKnowledgeGapDateFilters } from './utils/knowledge-gap-filters';
+
+const KNOWLEDGE_GAPS_VIEW_ID = 'knowledge_gaps';
 
 const KNOWLEDGE_GAP_STATUS_OPTIONS = [
   { id: 'open', name: gettext('Open'), text_color: '#FFF', color: '#1a7f37', border_color: '#1a7f37' },
@@ -26,7 +29,7 @@ const KNOWLEDGE_GAP_STATUS_OPTIONS = [
 
 const viewTools = [
   VIEW_TOOL.ROWS_TOOLS, VIEW_TOOL.VIEWS,
-  VIEW_TOOL.SEARCH, VIEW_TOOL.SORTS,
+  VIEW_TOOL.SEARCH, VIEW_TOOL.FILTERS, VIEW_TOOL.SORTS,
 ];
 
 const settings = {
@@ -36,20 +39,23 @@ const settings = {
   isFilterComputedOnServer: true,
   isSortComputedOnServer: true,
   canManageView: false,
+  validateViewFilters: (filters) => hasInvalidKnowledgeGapDateFilters(filters) ? gettext('Invalid filter') : null,
 };
 
 const formatTokenCount = (count) => Utils.formatSize({ bytes: count, precision: 0 }).replace('B', '');
 
-const getSortsKey = (viewID) => {
-  if (viewID === 'user_usage') return 'user_usage_sorts';
-  if (viewID === 'knowledge_gaps') return 'knowledge_gaps_sorts';
-  return 'sorts';
+const VIEW_SCOPED_KEYS = ['sorts', 'filters', 'filter_conjunction', 'basic_filters'];
+
+const getViewStorageKey = (viewID, key) => {
+  if (viewID === KNOWLEDGE_GAPS_VIEW_ID && VIEW_SCOPED_KEYS.includes(key)) return `knowledge_gaps_${key}`;
+  if (viewID === 'user_usage' && key === 'sorts') return 'user_usage_sorts';
+  return key;
 };
 
 const getTableName = (viewID) => {
   if (viewID === 'statistics') return PORTAL_CHAT_STATISTICS_TABLE_NAME;
   if (viewID === 'user_usage') return PORTAL_CHAT_USER_USAGE_TABLE_NAME;
-  if (viewID === 'knowledge_gaps') return PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME;
+  if (viewID === KNOWLEDGE_GAPS_VIEW_ID) return PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME;
   return PORTAL_CHAT_TABLE_NAME;
 };
 
@@ -108,7 +114,9 @@ const ChatAnalysis = ({
   isAdmin: isProjectAdmin,
 }) => {
   const controller = useMetadataController();
-  const { getMetadata, modifyLocalRow, modifyLocalRows } = useData();
+  const {
+    getMetadata, invalidateMetadataReads, modifyLocalRow, modifyLocalRows,
+  } = useData();
 
   const pendingGapIds = useRef(new Set());
   const isMountedRef = useRef(true);
@@ -153,6 +161,24 @@ const ChatAnalysis = ({
     }
   }, [projectUuid, workspaceID, projectName]);
 
+  const refreshKnowledgeGaps = useCallback(() => {
+    invalidateMetadataReads([PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME]);
+    controller.reload(true, { viewId: KNOWLEDGE_GAPS_VIEW_ID, preserveSearch: true });
+  }, [controller, invalidateMetadataReads]);
+
+  const statusChangeNeedsRefresh = useCallback(() => {
+    const { storage } = controller;
+    const filterLists = ['filters', 'basic_filters'].map(
+      key => storage.getItem(getViewStorageKey(KNOWLEDGE_GAPS_VIEW_ID, key))
+    );
+    if (filterLists.some(filters => Array.isArray(filters)
+      && filters.some(filter => filter?.column_key === 'gap_status'))) {
+      return true;
+    }
+    const sorts = storage.getItem(getViewStorageKey(KNOWLEDGE_GAPS_VIEW_ID, 'sorts'));
+    return Array.isArray(sorts) && sorts.some(sort => sort?.column_key === 'gap_status');
+  }, [controller]);
+
   const createContextMenuOptions = useCallback(({
     selectedColumn, selectedPosition, rowGetterByIndex, isGroupView, updateRow, rowMetrics, table, modifyRows,
   }) => {
@@ -187,7 +213,7 @@ const ChatAnalysis = ({
       { _id: 'all_chat', type: 'view' },
       { _id: 'statistics', type: 'view' },
       { _id: 'user_usage', type: 'view' },
-      { _id: 'knowledge_gaps', type: 'view' },
+      { _id: KNOWLEDGE_GAPS_VIEW_ID, type: 'view' },
     ],
     views: [
       {
@@ -201,7 +227,7 @@ const ChatAnalysis = ({
         _id: 'user_usage',
         name: gettext('User usage'),
       }, {
-        _id: 'knowledge_gaps',
+        _id: KNOWLEDGE_GAPS_VIEW_ID,
         name: gettext('Knowledge gaps'),
       }
     ]
@@ -330,15 +356,22 @@ const ChatAnalysis = ({
 
   const getColumns = useCallback((viewID) => {
     if (viewID === 'user_usage') return userUsageColumns;
-    if (viewID === 'knowledge_gaps') return knowledgeGapColumns;
+    if (viewID === KNOWLEDGE_GAPS_VIEW_ID) return knowledgeGapColumns;
     return columns;
   }, [columns, userUsageColumns, knowledgeGapColumns]);
 
-  const api = useMemo(() => ({
-    getMetadata: (...params) => getMetadata(getTableName(params[0].view_id), params[0], () => {
-      const { view_id = 'open', start = 0, limit = 1000 } = params[0];
+  const getAnalysisMetadata = useCallback((params) => {
+    const { view_id = 'open', start = 0, limit = 1000 } = params;
+    const isKnowledgeGaps = view_id === KNOWLEDGE_GAPS_VIEW_ID;
+    const { storage } = controller;
+    const hasFilters = isKnowledgeGaps && ['filters', 'basic_filters'].some(
+      key => (storage.getItem(getViewStorageKey(view_id, key)) || []).length > 0
+    );
+    // Filtered results, including relative dates, cannot reuse a cache keyed only by view ID.
+    const cacheParams = hasFilters ? { ...params, use_cache: false } : params;
+    return getMetadata(getTableName(view_id), cacheParams, () => {
       if (view_id === 'all_chat') {
-        const sorts = controller.storage.getItem('sorts') || [];
+        const sorts = storage.getItem(getViewStorageKey(view_id, 'sorts')) || [];
         return chatAPI.listAdminChatSessions(projectUuid, { start, limit, sorts }).then(res => {
           const sessions = res?.data?.sessions || [];
           const records = sessions.map(session => ({ ...session, _pk: session.id }));
@@ -348,7 +381,7 @@ const ChatAnalysis = ({
         });
       }
       if (view_id === 'user_usage') {
-        const sorts = controller.storage.getItem('user_usage_sorts') || [];
+        const sorts = storage.getItem(getViewStorageKey(view_id, 'sorts')) || [];
         return chatAPI.getAdminChatUserUsage(projectUuid, { start, limit, sorts }).then(res => {
           const users = res?.data?.users || [];
           const records = users.map(user => ({ ...user, _pk: `${user.month}-${user.username}` }));
@@ -357,9 +390,17 @@ const ChatAnalysis = ({
           };
         });
       }
-      if (view_id === 'knowledge_gaps') {
-        const sorts = controller.storage.getItem('knowledge_gaps_sorts') || [];
-        return chatAPI.listAdminKnowledgeGaps(projectUuid, { start, limit, sorts }).then(res => {
+      if (isKnowledgeGaps) {
+        const sorts = storage.getItem(getViewStorageKey(view_id, 'sorts')) || [];
+        const filters = storage.getItem(getViewStorageKey(view_id, 'filters')) || [];
+        const filterConjunction = storage.getItem(getViewStorageKey(view_id, 'filter_conjunction')) || 'And';
+        return chatAPI.listAdminKnowledgeGaps(projectUuid, {
+          start,
+          limit,
+          sorts,
+          filters: buildKnowledgeGapFilters(filters),
+          filter_conjunction: filterConjunction,
+        }).then(res => {
           const gaps = res?.data?.gaps || [];
           const records = gaps.map(gap => ({
             ...gap,
@@ -451,14 +492,18 @@ const ChatAnalysis = ({
         };
       });
     }, true).then(res => {
-      const { view_id } = params[0];
       return {
         data: {
           rows: res?.data.records || [],
           columns: getColumns(view_id),
+          ...(isKnowledgeGaps && { has_more: res?.data?.has_more }),
         }
       };
-    }),
+    });
+  }, [controller, getColumns, getMetadata, projectUuid]);
+
+  const api = useMemo(() => ({
+    getMetadata: getAnalysisMetadata,
 
     getViews: () => new Promise((resolve, reject) => resolve({ data: viewsData })),
 
@@ -466,10 +511,18 @@ const ChatAnalysis = ({
     getView: (viewID) => {
       return new Promise((resolve, reject) => {
         const view = viewsData.views.find(v => v._id === viewID);
-        resolve({ data: { view: {
+        const isKnowledgeGaps = viewID === KNOWLEDGE_GAPS_VIEW_ID;
+        const viewData = {
           ...view,
-          sorts: controller.storage.getItem(getSortsKey(viewID)) || [],
-        } } });
+          sorts: controller.storage.getItem(getViewStorageKey(viewID, 'sorts')) || [],
+          filters_enabled: isKnowledgeGaps,
+        };
+        if (isKnowledgeGaps) {
+          viewData.filters = controller.storage.getItem(getViewStorageKey(viewID, 'filters')) || [];
+          viewData.filter_conjunction = controller.storage.getItem(getViewStorageKey(viewID, 'filter_conjunction')) || 'And';
+          viewData.basic_filters = controller.storage.getItem(getViewStorageKey(viewID, 'basic_filters')) || [];
+        }
+        resolve({ data: { view: viewData } });
       });
     },
 
@@ -480,7 +533,11 @@ const ChatAnalysis = ({
         return Promise.reject(new Error('gap_status invalid.'));
       }
       return chatAPI.updateAdminKnowledgeGapStatus(projectUuid, rowId, gapStatus).then(() => {
-        modifyLocalRow(PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME, rowId, rowUpdate);
+        if (statusChangeNeedsRefresh()) {
+          refreshKnowledgeGaps();
+        } else {
+          modifyLocalRow(PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME, rowId, rowUpdate);
+        }
         return { data: { row: rowUpdate } };
       });
     },
@@ -488,18 +545,25 @@ const ChatAnalysis = ({
     modifyRows: async (rowsData) => {
       const statuses = Object.fromEntries(rowsData.map(({ row_id, row }) => [row_id, row.gap_status]));
       const response = await chatAPI.updateAdminKnowledgeGapStatuses(projectUuid, statuses);
-      modifyLocalRows(PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME, rowsData);
+      if (statusChangeNeedsRefresh()) {
+        refreshKnowledgeGaps();
+      } else {
+        modifyLocalRows(PORTAL_CHAT_KNOWLEDGE_GAPS_TABLE_NAME, rowsData);
+      }
       return response;
     },
 
     modifyView: (viewID, viewData) => new Promise((resolve, reject) => {
       Object.keys(viewData).forEach(key => {
-        const storageKey = key === 'sorts' ? getSortsKey(viewID) : key;
+        const storageKey = getViewStorageKey(viewID, key);
         controller.storage.setItem(storageKey, viewData[key]);
       });
       resolve({ data: { success: true } });
     }),
-  }), [projectUuid, viewsData, getColumns, getMetadata, modifyLocalRow, modifyLocalRows, controller]);
+  }), [
+    projectUuid, viewsData, getAnalysisMetadata, refreshKnowledgeGaps, statusChangeNeedsRefresh,
+    modifyLocalRow, modifyLocalRows, controller,
+  ]);
 
   const t = useMemo(() => {
     return {

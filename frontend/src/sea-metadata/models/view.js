@@ -10,6 +10,7 @@ class View {
     this.name = object.name || '';
 
     // filter
+    this.filters_enabled = object.filters_enabled !== false;
     this.filters = object.filters || [];
     this.filter_conjunction = object.filter_conjunction || 'Or';
 

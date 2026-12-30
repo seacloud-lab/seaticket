@@ -40,6 +40,7 @@ export const MetadataProvider = forwardRef(({
   const [errorMessage, setErrorMessage] = useState(null);
 
   const storeRef = useRef(null);
+  const reloadRequestRef = useRef(null);
 
   const { collaborators, collaboratorsCache } = useCollaborators();
   const { selectedRowIds, updateSelectedRowIdsByDelete } = useSelectedRows();
@@ -56,25 +57,29 @@ export const MetadataProvider = forwardRef(({
     setMetadata(data);
   }, []);
 
-  const reloadMetadata = useCallback((isShowLoading = true) => {
+  const reloadMetadata = useCallback((isShowLoading = true, { viewId, preserveSearch = false } = {}) => {
     const store = storeRef.current;
-    if (!store?.data) return;
+    if (!store?.data || (viewId && store.viewId !== viewId)) return;
     if (isShowLoading) {
       setLoading(true);
       setErrorMessage('');
     }
-    store.reload(Math.max(store.data.rows.length, PER_LOAD_NUMBER)).then(() => {
-      if (storeRef.current !== store) return;
+    const request = store.reload(Math.max(store.data.rows.length, PER_LOAD_NUMBER));
+    reloadRequestRef.current = request;
+    const isCurrentReload = () => storeRef.current === store && reloadRequestRef.current === request;
+    request.then(() => {
+      if (!isCurrentReload()) return;
       setMetadata(store.data);
+      if (preserveSearch) context.eventBus.dispatch(EVENT_BUS_TYPE.RE_SEARCH_ROWS);
     }).catch(error => {
-      if (storeRef.current !== store) return;
+      if (!isCurrentReload()) return;
       const errorMsg = Utils.getErrorMsg(error);
       setErrorMessage(errorMsg);
     }).finally(() => {
-      if (storeRef.current !== store) return;
+      if (!isCurrentReload()) return;
       setLoading(false);
     });
-  }, []);
+  }, [context]);
 
   const recalculateData = useCallback(() => {
     const store = storeRef.current;
