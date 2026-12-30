@@ -964,7 +964,7 @@ def _knowledge_gap_date_filter_q(field, predicate, term):
 def _knowledge_gap_filters_q(filters, conjunction):
     if filters is None:
         return None
-    if not isinstance(filters, list) or len(filters) > 50:
+    if not isinstance(filters, list):
         raise ValueError('invalid filters')
     if not isinstance(conjunction, str) or conjunction.lower() not in ('and', 'or'):
         raise ValueError('invalid filter conjunction')
