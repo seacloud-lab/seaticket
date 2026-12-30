@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from datetime import timezone as datetime_timezone
 from uuid import uuid4
 from unittest.mock import Mock, patch
+from urllib.parse import urlencode
 
 import pytest
 from django.db import connection
@@ -888,6 +889,119 @@ class TestPortalAdminChatAPIs:
         return PortalChatAnalysis.objects.create(
             session_uuid=session.session_uuid, message_id='0001', evaluation=evaluation, gap_status=status,
         )
+
+    def _list_gaps(self, factory, project, user, config=None, start=0, limit=1000):
+        params = {'start': start, 'limit': limit}
+        if config is not None:
+            params['config'] = json.dumps(config)
+        path = f'/api/v1/portal/{project.uuid}/admin/knowledge-gaps/?{urlencode(params)}'
+        request = factory.get(path)
+        request.user = user
+        return PortalAdminKnowledgeGapsView.as_view()(request, project_uuid=str(project.uuid))
+
+    def _create_filter_gap(self, project_uuid, username, question, suggestion, status, created_at):
+        session = PortalChatSessions.objects.create_session(
+            project_uuid=str(project_uuid), session_name=question, username=username,
+        )
+        gap = PortalChatAnalysis.objects.create(
+            session_uuid=session.session_uuid,
+            message_id='0001',
+            evaluation='knowledge_gap',
+            normalized_question=question,
+            gap_suggestion=suggestion,
+            gap_status=status,
+        )
+        PortalChatAnalysis.objects.filter(pk=gap.pk).update(created_at=created_at)
+        return gap
+
+    def test_knowledge_gaps_support_filters(self, factory, real_project, project_creator):
+        project_uuid = str(real_project.uuid)
+        password = self._create_filter_gap(
+            project_uuid, 'alice@example.com', 'How to reset password', 'Add reset steps', 'open',
+            datetime(2026, 1, 10, 10, tzinfo=datetime_timezone.utc),
+        )
+        export = self._create_filter_gap(
+            project_uuid, 'alice@example.com', 'How to export data', '', 'resolved',
+            datetime(2026, 2, 10, 10, tzinfo=datetime_timezone.utc),
+        )
+        policy = self._create_filter_gap(
+            project_uuid, 'bob@example.com', 'Reset password policy', 'Add policy', 'open',
+            datetime(2026, 3, 10, 10, tzinfo=datetime_timezone.utc),
+        )
+        billing = self._create_filter_gap(
+            project_uuid, 'carol@example.com', 'Billing question', 'Add billing', 'dismissed',
+            datetime(2026, 4, 10, 10, tzinfo=datetime_timezone.utc),
+        )
+
+        def _ids(filters, conjunction='And', **kwargs):
+            response = self._list_gaps(
+                factory, real_project, project_creator,
+                {'filters': filters, 'filter_conjunction': conjunction}, **kwargs,
+            )
+            assert response.status_code == 200
+            return [gap['id'] for gap in response.data['gaps']]
+
+        assert _ids([{'column_key': 'gap_status', 'filter_predicate': 'is', 'filter_term': 'open'}]) == [
+            policy.pk, password.pk,
+        ]
+        assert set(_ids([{'column_key': 'normalized_question', 'filter_predicate': 'contains', 'filter_term': 'RESET'}])) == {
+            password.pk, policy.pk,
+        }
+        assert set(_ids([{'column_key': 'username', 'filter_predicate': 'contains', 'filter_term': 'alice'}])) == {
+            password.pk, export.pk,
+        }
+        assert _ids([{'column_key': 'normalized_question', 'filter_predicate': 'does_not_contain', 'filter_term': 'reset'}]) == [
+            billing.pk, export.pk,
+        ]
+        start = datetime(2026, 2, 1, tzinfo=datetime_timezone.utc).isoformat()
+        end = datetime(2026, 3, 15, tzinfo=datetime_timezone.utc).isoformat()
+        assert set(_ids([{
+            'column_key': 'created_at', 'filter_predicate': 'is_within',
+            'filter_term': {'start': start, 'end': end},
+        }])) == {export.pk, policy.pk}
+        assert _ids([
+            {'column_key': 'gap_status', 'filter_predicate': 'is', 'filter_term': 'open'},
+            {'column_key': 'normalized_question', 'filter_predicate': 'contains', 'filter_term': 'reset'},
+            {'column_key': 'username', 'filter_predicate': 'is', 'filter_term': 'alice@example.com'},
+        ]) == [password.pk]
+        assert set(_ids([
+            {'column_key': 'gap_status', 'filter_predicate': 'is', 'filter_term': 'dismissed'},
+            {'column_key': 'username', 'filter_predicate': 'is', 'filter_term': 'bob@example.com'},
+        ], 'Or')) == {billing.pk, policy.pk}
+        assert _ids(
+            [{'column_key': 'gap_status', 'filter_predicate': 'is', 'filter_term': 'open'}],
+            start=0, limit=1,
+        ) == [policy.pk]
+        assert _ids(
+            [{'column_key': 'gap_status', 'filter_predicate': 'is', 'filter_term': 'open'}],
+            start=1, limit=1,
+        ) == [password.pk]
+
+    @pytest.mark.parametrize('predicate, matches', [('is_empty', False), ('is_not_empty', True)])
+    def test_knowledge_gaps_filter_by_date_presence(self, factory, real_project, project_creator, predicate, matches):
+        gap = self._create_gap(real_project.uuid, project_creator)
+        response = self._list_gaps(factory, real_project, project_creator, {
+            'filters': [{'column_key': 'created_at', 'filter_predicate': predicate}],
+        })
+        assert response.status_code == 200
+        assert [item['id'] for item in response.data['gaps']] == ([gap.pk] if matches else [])
+
+    @pytest.mark.parametrize('config', [
+        [],
+        {'filters': 'invalid'},
+        {'filters': [{'column_key': 'session_uuid', 'filter_predicate': 'is', 'filter_term': 'x'}]},
+        {'filters': [{'column_key': ['gap_status'], 'filter_predicate': 'is', 'filter_term': 'open'}]},
+        {'filters': [{'column_key': 'gap_status', 'filter_predicate': ['is'], 'filter_term': 'open'}]},
+        {'filters': [{'column_key': 'gap_status', 'filter_predicate': 'contains', 'filter_term': 'open'}]},
+        {'filters': [{
+            'column_key': 'created_at', 'filter_predicate': 'is_before', 'filter_term': 'not-a-date',
+        }]},
+        {'filters': [], 'filter_conjunction': 'Xor'},
+        {'filters': [], 'filter_conjunction': False},
+    ])
+    def test_knowledge_gaps_reject_invalid_filters(self, factory, real_project, project_creator, config):
+        response = self._list_gaps(factory, real_project, project_creator, config)
+        assert response.status_code == 400
 
     def test_bulk_gap_status_and_undo(self, factory, real_project, project_creator):
         first = self._create_gap(real_project.uuid, project_creator)

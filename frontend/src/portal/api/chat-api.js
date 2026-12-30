@@ -198,14 +198,19 @@ class ChatAPI {
     return this.req.get(url);
   }
 
-  listAdminKnowledgeGaps(projectUuid, { start = 0, limit = 1000, sorts } = {}) {
+  listAdminKnowledgeGaps(projectUuid, { start = 0, limit = 1000, sorts, filters, filter_conjunction } = {}) {
     const url = this.server + '/api/v1/portal/' + projectUuid + '/admin/knowledge-gaps/';
+    const config = {
+      sorts: sorts || [],
+    };
+    if (filters) {
+      config.filters = filters;
+      config.filter_conjunction = filter_conjunction || 'And';
+    }
     const params = {
       start,
       limit,
-      config: JSON.stringify({
-        sorts: sorts || [],
-      }),
+      config: JSON.stringify(config),
     };
     return this.req.get(url, { params });
   }

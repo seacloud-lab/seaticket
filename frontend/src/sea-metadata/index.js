@@ -25,6 +25,8 @@ export {
   VIEW_TOOL, EVENT_BUS_TYPE,
 };
 
+export { FILTER_TERM_MODIFIER_TYPE } from './constants';
+export { otherDate } from './utils/filter';
 export { createSeaMetadataController } from './controller';
 export { useSeaMetadataController, useMetadataController, SeaMetadataControllerProvider, withSeaMetadataController } from './controller-provider';
 

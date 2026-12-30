@@ -9,7 +9,7 @@ from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
 from django.http import StreamingHttpResponse
 from django.db import transaction
-from django.db.models import Count, Sum, CharField, F, Func, Value, OuterRef, Subquery
+from django.db.models import Count, Sum, CharField, F, Func, Q, Value, OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.authentication import SessionAuthentication
@@ -861,6 +861,141 @@ KNOWLEDGE_GAP_SORT_COLUMNS = {
     'created_at',
     'username',
 }
+KNOWLEDGE_GAP_TEXT_FILTER_COLUMNS = {'normalized_question', 'gap_suggestion', 'username'}
+KNOWLEDGE_GAP_SELECT_FILTER_COLUMNS = {'gap_status'}
+KNOWLEDGE_GAP_DATE_FILTER_COLUMNS = {'created_at'}
+KNOWLEDGE_GAP_TEXT_FILTER_PREDICATES = {
+    'contains', 'does_not_contain', 'is', 'is_not', 'is_empty', 'is_not_empty',
+}
+KNOWLEDGE_GAP_SELECT_FILTER_PREDICATES = {
+    'is', 'is_not', 'is_any_of', 'is_none_of', 'is_empty', 'is_not_empty',
+}
+KNOWLEDGE_GAP_DATE_FILTER_PREDICATES = {
+    'is_within', 'is_not_within', 'is_before', 'is_after', 'is_empty', 'is_not_empty',
+}
+
+
+def _knowledge_gap_empty_q(field):
+    return Q(**{f'{field}__isnull': True}) | Q(**{field: ''})
+
+
+def _knowledge_gap_not_empty_q(field):
+    return ~Q(**{f'{field}__isnull': True}) & ~Q(**{field: ''})
+
+
+def _parse_filter_datetime(value):
+    if not isinstance(value, str) or not value:
+        raise ValueError('invalid datetime')
+    try:
+        value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        raise ValueError('invalid datetime')
+    if timezone.is_naive(value):
+        value = timezone.make_aware(value, datetime_timezone.utc)
+    return value
+
+
+def _knowledge_gap_text_filter_q(field, predicate, term):
+    if predicate not in KNOWLEDGE_GAP_TEXT_FILTER_PREDICATES:
+        raise ValueError('invalid text filter')
+    if predicate == 'is_empty':
+        return _knowledge_gap_empty_q(field)
+    if predicate == 'is_not_empty':
+        return _knowledge_gap_not_empty_q(field)
+    if term is None or term == '':
+        return None
+    if not isinstance(term, str):
+        raise ValueError('invalid text filter')
+    if predicate == 'contains':
+        return Q(**{f'{field}__icontains': term})
+    if predicate == 'does_not_contain':
+        return _knowledge_gap_empty_q(field) | ~Q(**{f'{field}__icontains': term})
+    if predicate == 'is':
+        return Q(**{f'{field}__iexact': term})
+    return _knowledge_gap_empty_q(field) | ~Q(**{f'{field}__iexact': term})
+
+
+def _knowledge_gap_select_filter_q(field, predicate, term):
+    if predicate not in KNOWLEDGE_GAP_SELECT_FILTER_PREDICATES:
+        raise ValueError('invalid select filter')
+    if predicate == 'is_empty':
+        return _knowledge_gap_empty_q(field)
+    if predicate == 'is_not_empty':
+        return _knowledge_gap_not_empty_q(field)
+    if predicate in ('is', 'is_not'):
+        if term is None or term == '':
+            return None
+        if not isinstance(term, str):
+            raise ValueError('invalid select filter')
+        q = Q(**{field: term})
+    else:
+        if not isinstance(term, list) or not term:
+            if term is None or term == []:
+                return None
+            raise ValueError('invalid select filter')
+        if not all(isinstance(item, str) for item in term):
+            raise ValueError('invalid select filter')
+        q = Q(**{f'{field}__in': term})
+    if predicate in ('is', 'is_any_of'):
+        return q
+    return _knowledge_gap_empty_q(field) | ~q
+
+
+def _knowledge_gap_date_filter_q(field, predicate, term):
+    if predicate not in KNOWLEDGE_GAP_DATE_FILTER_PREDICATES:
+        raise ValueError('invalid date filter')
+    if predicate in ('is_empty', 'is_not_empty'):
+        return Q(**{f'{field}__isnull': predicate == 'is_empty'})
+    if predicate in ('is_within', 'is_not_within'):
+        if not isinstance(term, dict):
+            raise ValueError('invalid date filter')
+        start = _parse_filter_datetime(term.get('start'))
+        end = _parse_filter_datetime(term.get('end'))
+        if start >= end:
+            raise ValueError('invalid date filter')
+        q = Q(**{f'{field}__gte': start, f'{field}__lt': end})
+        return ~q if predicate == 'is_not_within' else q
+    point = _parse_filter_datetime(term)
+    if predicate == 'is_before':
+        return Q(**{f'{field}__lt': point})
+    return Q(**{f'{field}__gte': point})
+
+
+def _knowledge_gap_filters_q(filters, conjunction):
+    if filters is None:
+        return None
+    if not isinstance(filters, list):
+        raise ValueError('invalid filters')
+    if not isinstance(conjunction, str) or conjunction.lower() not in ('and', 'or'):
+        raise ValueError('invalid filter conjunction')
+    conjunction = 'And' if conjunction.lower() == 'and' else 'Or'
+
+    conditions = []
+    for item in filters:
+        if not isinstance(item, dict):
+            raise ValueError('invalid filter')
+        column_key = item.get('column_key')
+        predicate = item.get('filter_predicate')
+        term = item.get('filter_term')
+        if not isinstance(column_key, str) or not isinstance(predicate, str):
+            raise ValueError('invalid filter column or predicate')
+        if column_key in KNOWLEDGE_GAP_TEXT_FILTER_COLUMNS:
+            condition = _knowledge_gap_text_filter_q(column_key, predicate, term)
+        elif column_key in KNOWLEDGE_GAP_SELECT_FILTER_COLUMNS:
+            condition = _knowledge_gap_select_filter_q(column_key, predicate, term)
+        elif column_key in KNOWLEDGE_GAP_DATE_FILTER_COLUMNS:
+            condition = _knowledge_gap_date_filter_q(column_key, predicate, term)
+        else:
+            raise ValueError('invalid filter column')
+        if condition is not None:
+            conditions.append(condition)
+
+    if not conditions:
+        return None
+    combined = conditions[0]
+    for condition in conditions[1:]:
+        combined = combined & condition if conjunction == 'And' else combined | condition
+    return combined
 
 
 class PortalAdminKnowledgeGapsView(APIView):
@@ -877,6 +1012,8 @@ class PortalAdminKnowledgeGapsView(APIView):
                 view_config = json.loads(request.GET.get('config', '{}'))
             except (TypeError, ValueError):
                 return api_error(status.HTTP_400_BAD_REQUEST, 'start, limit or config invalid')
+            if not isinstance(view_config, dict):
+                return api_error(status.HTTP_400_BAD_REQUEST, 'config invalid')
             if start < 0 or limit < 1:
                 return api_error(status.HTTP_400_BAD_REQUEST, 'start or limit invalid')
 
@@ -891,6 +1028,14 @@ class PortalAdminKnowledgeGapsView(APIView):
             if not order_by:
                 order_by = ['-created_at']
 
+            try:
+                filter_q = _knowledge_gap_filters_q(
+                    view_config.get('filters'),
+                    view_config.get('filter_conjunction', 'And'),
+                )
+            except ValueError:
+                return api_error(status.HTTP_400_BAD_REQUEST, 'filters invalid')
+
             session_uuids = PortalChatSessions.objects.filter(
                 project_uuid=project_uuid,
             ).values('session_uuid')
@@ -902,7 +1047,10 @@ class PortalAdminKnowledgeGapsView(APIView):
                 session_uuid__in=session_uuids,
             ).annotate(
                 username=Subquery(username_query),
-            ).order_by(*order_by)[start:start + limit]
+            )
+            if filter_q is not None:
+                gaps = gaps.filter(filter_q)
+            gaps = gaps.order_by(*order_by)[start:start + limit]
             return Response({'gaps': _serialize_knowledge_gaps(request, project_uuid, gaps)})
         except Exception as e:
             logger.error(e)

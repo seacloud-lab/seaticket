@@ -662,6 +662,12 @@ class Store {
   }
 
   modifyFilters(filterConjunction, filters, basicFilters = []) {
+    const validateViewFilters = this.context.getSetting('validateViewFilters');
+    const error = isFunction(validateViewFilters) && validateViewFilters(filters);
+    if (error) {
+      this.context.eventBus.dispatch(EVENT_BUS_TYPE.TABLE_ERROR, { error });
+      return;
+    }
     const type = OPERATION_TYPE.MODIFY_FILTERS;
     const operation = this.createOperation({
       type,
